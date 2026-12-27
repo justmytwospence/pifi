@@ -4,6 +4,7 @@ import {
   InteractionCard,
   InteractionDraftsContext,
   isDocumentPresentation,
+  splitFormPresentation,
 } from "../../components/intent/InteractionCard";
 import { Button } from "../../components/ui/Button";
 import { Menu } from "../../components/ui/Menu";
@@ -89,6 +90,12 @@ export function RequestDock({
   }
 
   const doc = isDocumentPresentation(current.presentation);
+  // A form scrolls its own question and keeps its buttons below; anything else scrolls here.
+  const fits =
+    !doc &&
+    current.state === "pending" &&
+    (current as { devicePrompt?: boolean }).devicePrompt !== true &&
+    splitFormPresentation(current.presentation) !== null;
   return (
     <section
       data-testid="request-dock"
@@ -98,7 +105,7 @@ export function RequestDock({
     >
       <div
         className={cn(
-          "pifi-dock flex min-w-0 flex-col overflow-hidden rounded-lg border border-border-strong bg-bg phone:border-transparent phone:bg-surface",
+          "pifi-dock relative flex min-w-0 flex-col overflow-clip rounded-lg border border-border-strong bg-bg phone:border-transparent phone:bg-surface",
           full ? "min-h-0 flex-1" : "pifi-reading",
         )}
       >
@@ -131,7 +138,8 @@ export function RequestDock({
         </header>
         <div
           className={cn(
-            "min-w-0 overflow-y-auto overscroll-contain",
+            "relative min-w-0",
+            fits ? "flex flex-col" : "overflow-y-auto overscroll-contain",
             full ? "min-h-0 flex-1" : "max-h-[50dvh]",
             // A plan fills the reader edge to edge, with its own header and answer bar.
             !doc && "px-3 pb-3",
@@ -144,10 +152,12 @@ export function RequestDock({
               data-testid="interaction-card"
               data-interaction-id={current.id}
               data-state={current.state}
+              className={fits ? cn("flex min-h-0 min-w-0 flex-col", full && "flex-1") : undefined}
             >
               <InteractionCard
                 mode={doc ? "card" : "dock"}
                 dense={!full}
+                reader={full}
                 flush={doc}
                 interaction={current}
                 readOnlyReason={readOnlyReason}

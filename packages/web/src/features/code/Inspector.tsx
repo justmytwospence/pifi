@@ -1,9 +1,9 @@
+import { Cpu, Gauge, GitPullRequest } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import type { MenuItem } from "../../components/ui/Menu";
 import { PaneSection } from "../../components/ui/PropertyGrid";
 import { HostUnavailable } from "../../components/ui/states";
 import { TextLink } from "../../components/ui/TextLink";
-import { cn } from "../../lib/cn";
 import { useSyncStore } from "../../sync/store";
 import { FamilyPanel } from "../families/FamilyPanel";
 import { HostActivityContent } from "../host-activity/HostActivity";
@@ -16,8 +16,9 @@ import { ExtensionsDisclosure, MobileDetails, SessionFacts, TaskSection } from "
 import { FilesTab } from "./Files";
 import { HistoryTab } from "./History";
 import type { SessionContext } from "./hooks";
-import type { useInspectorTabs } from "./inspectorTabs";
+import type { InspectorTabInfo, useInspectorTabs } from "./inspectorTabs";
 import { McpView } from "./Mcp";
+import { PanelList } from "./PanelList";
 import { GitHubStatus, PullRequest } from "./PullRequest";
 import { QuickActions } from "./QuickActions";
 import type { SessionActions } from "./SessionActions";
@@ -25,6 +26,7 @@ import { SessionModel } from "./SessionModel";
 import { type ToolCommands, ToolsView } from "./Tools";
 import type { PullRequestState } from "./usePullRequest";
 import { WorkspaceBoundary } from "./WorkspaceBoundary";
+import type { WorkspacePanels } from "./workspace";
 
 export interface InspectorProps {
   ctx: SessionContext;
@@ -34,8 +36,15 @@ export interface InspectorProps {
   actions: SessionActions;
   /** What this session has now (`useInspectorTabs`). */
   available: ReturnType<typeof useInspectorTabs>;
+  /** The view asked for last: the one a phone shows. */
   tab: InspectorTab;
   onTab: (t: InspectorTab) => void;
+  /** The sidebar's open views; null where one view fills the page. */
+  sidebar: {
+    panels: WorkspacePanels;
+    onToggle: (tab: InspectorTab) => void;
+    onResize: (tab: InspectorTab, height: number | null) => void;
+  } | null;
   /** Back to the conversation (a view that failed offers it). */
   onClose: () => void;
   /** The workspace's changes, shared with the open documents. */
@@ -80,10 +89,18 @@ function Subagents({ sessionId }: { sessionId: string }) {
   );
 }
 
+/** Views a link may open that Tools does not list now. */
+const UNLISTED = {
+  pr: { label: "Pull request", group: "Project", icon: GitPullRequest },
+  model: { label: "Model and context", group: "Session", icon: Gauge },
+  jobs: { label: "Host queue", group: "Running work", icon: Cpu },
+} as const;
+
 /**
- * One of the session's views at a time, whatever frame holds it: Tools, the repository's changes,
- * history and files, the pull request, details, and what the extensions add. A view mounts when it
- * is first asked for and keeps its state while another shows.
+ * The session's views: the repository's changes, history and files, the pull request, details,
+ * and what the extensions add. In the sidebar any number are open at once, above the list of the
+ * rest; a phone shows one as a page. A view mounts when it is first asked for and keeps its state
+ * while it is closed.
  */
 export function Inspector({
   ctx,
@@ -93,6 +110,7 @@ export function Inspector({
   available,
   tab,
   onTab,
+  sidebar,
   onClose,
   diff,
   reveal,
@@ -103,10 +121,15 @@ export function Inspector({
   const { mobile } = useCodeContext();
   const { tabs, views, mcp, family } = available;
   const [visited, setVisited] = useState<Set<InspectorTab>>(() => new Set());
+  const showing = (id: InspectorTab) =>
+    visible && (sidebar ? sidebar.panels.expanded.includes(id) : tab === id);
+  const shown = (sidebar ? sidebar.panels.expanded : [tab]).join("\n");
   // Asked for once: hidden, nothing is; and what was asked for stays.
   useEffect(() => {
-    if (visible) setVisited((v) => (v.has(tab) ? v : new Set(v).add(tab)));
-  }, [visible, tab]);
+    if (!visible) return;
+    const now = shown.split("\n").filter(Boolean) as InspectorTab[];
+    setVisited((v) => (now.every((t) => v.has(t)) ? v : new Set([...v, ...now])));
+  }, [visible, shown]);
   const ids = tabs.map((t) => t.id).join("\n");
   // Alt+] and Alt+[ step through the views while one shows.
   useEffect(() => {
@@ -120,21 +143,8 @@ export function Inspector({
     window.addEventListener(INSPECTOR_TAB_EVENT, step);
     return () => window.removeEventListener(INSPECTOR_TAB_EVENT, step);
   }, [visible, ids, tab, onTab]);
-  const showing = (id: InspectorTab) => visible && tab === id;
 
   const panes: Pane[] = [
-    {
-      id: "tools",
-      body: (
-        <ToolsView
-          ctx={ctx}
-          actions={actions}
-          tabs={tabs}
-          visible={showing("tools")}
-          commands={commands}
-        />
-      ),
-    },
     { id: "changes", body: <ChangesTab ctx={ctx} diff={diff} active={showing("changes")} /> },
     { id: "history", body: <HistoryTab ctx={ctx} active={showing("history")} /> },
     { id: "files", body: <FilesTab ctx={ctx} diff={diff} reveal={reveal} />, flush: true },
@@ -204,7 +214,13 @@ export function Inspector({
     })),
   ];
   // The host's queue polls while it is mounted, so it leaves with its view.
-  const kept = (id: InspectorTab) => showing(id) || (id !== "jobs" && visited.has(id));
+  const keep = (id: InspectorTab) => showing(id) || (id !== "jobs" && visited.has(id));
+  const listed: InspectorTabInfo[] = [
+    ...tabs,
+    ...(Object.keys(UNLISTED) as (keyof typeof UNLISTED)[])
+      .filter((id) => keep(id) && !tabs.some((t) => t.id === id))
+      .map((id) => ({ id, ...UNLISTED[id] })),
+  ];
   return (
     <section
       data-testid="inspector"
@@ -214,24 +230,41 @@ export function Inspector({
       aria-label="Session tools"
       className="flex min-h-0 min-w-0 flex-1 flex-col bg-bg outline-none"
     >
-      {panes.map(
-        (p) =>
-          kept(p.id) && (
-            <div
-              key={p.id}
-              data-scroll-root
-              hidden={tab !== p.id}
-              className={cn(
-                "relative min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain",
-                p.flush ? "p-0" : "p-3",
-              )}
-            >
-              <WorkspaceBoundary identity={p.id} onClose={onClose}>
-                {p.body}
-              </WorkspaceBoundary>
-            </div>
-          ),
-      )}
+      <ToolsView
+        ctx={ctx}
+        actions={actions}
+        tabs={tabs}
+        visible={visible && (sidebar !== null || tab === "tools")}
+        sidebar={sidebar && { expanded: sidebar.panels.expanded, onToggle: sidebar.onToggle }}
+        asked={sidebar?.panels.asked}
+        commands={commands}
+      >
+        {({ room, matches }) => (
+          <PanelList
+            tabs={listed}
+            expanded={sidebar?.panels.expanded ?? []}
+            heights={sidebar?.panels.heights ?? {}}
+            single={sidebar ? null : tab}
+            room={room}
+            asked={{ tab, n: sidebar?.panels.asked ?? 0 }}
+            matches={matches}
+            keep={keep}
+            onToggle={(t) => sidebar?.onToggle(t)}
+            onResize={(t, height) => sidebar?.onResize(t, height)}
+            renderPane={(id) => {
+              const pane = panes.find((p) => p.id === id);
+              return {
+                flush: pane?.flush,
+                body: (
+                  <WorkspaceBoundary identity={id} onClose={onClose}>
+                    {pane?.body}
+                  </WorkspaceBoundary>
+                ),
+              };
+            }}
+          />
+        )}
+      </ToolsView>
     </section>
   );
 }

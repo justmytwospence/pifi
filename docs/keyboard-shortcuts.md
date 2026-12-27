@@ -26,7 +26,7 @@ Off a Mac `Ctrl+K` opens the palette, so "previous session" stays on `Alt+K` the
 
 ### Go to session
 
-`Alt+G` (also in the palette, the session menu and More) lists your open sessions in the order you would deal with them: the one that has waited for you longest, then the newest unread result, then what is working, with idle sessions folded behind one row. Type words in any order to match the title, project, branch and host. The selected session's question or last reply shows beside the list, or under it on a phone, where a tap previews and **Open** goes there. Looking changes nothing: a session is marked read, and joins the back and forward history, only when you open it.
+`Alt+G` (also in the palette, the session menu and the phone's More) lists your open sessions in the order you would deal with them: the one that has waited for you longest, then the newest unread result, then what is working, with idle sessions folded behind one row. Type words in any order to match the title, project, branch and host. The selected session's question or last reply shows beside the list, or under it on a phone, where a tap previews and **Open** goes there. Looking changes nothing: a session is marked read, and joins the back and forward history, only when you open it.
 
 **Hide names** shows that list over the whole page with made-up names for every session, project, branch and host, for a screenshot or a call. The same thing keeps the same name. It masks this list only: other screens and your system's notifications are not hidden, and the iOS app, which draws its own bars around the page, does not offer it. **Show names** or Escape ends it.
 

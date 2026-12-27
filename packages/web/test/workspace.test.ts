@@ -47,7 +47,7 @@ describe("moveWorkspace", () => {
     expect(s.recent).toEqual([]);
     // Closing something not focused only drops it from the history.
     const t = run(open(doc("file:a")), open(tab("files")), { type: "close", focus: doc("file:a") });
-    expect(t).toEqual({ focus: tab("files"), recent: [], forward: [] });
+    expect(t).toMatchObject({ focus: tab("files"), recent: [], forward: [] });
   });
 
   it("back never reopens a closed view", () => {
@@ -65,10 +65,10 @@ describe("moveWorkspace", () => {
 
   it("goes forward to what Back left, until something else is opened", () => {
     const back = run(open(tab("files")), open(doc("a")), open(doc("b")), { type: "back" });
-    expect(back).toEqual({ focus: doc("a"), recent: [tab("files")], forward: [doc("b")] });
+    expect(back).toMatchObject({ focus: doc("a"), recent: [tab("files")], forward: [doc("b")] });
     const again = moveWorkspace(moveWorkspace(back, { type: "back" }), { type: "forward" });
-    expect(again).toEqual(back);
-    expect(moveWorkspace(back, { type: "forward" })).toEqual({
+    expect(again).toMatchObject({ ...back, panels: { expanded: ["files"] } });
+    expect(moveWorkspace(back, { type: "forward" })).toMatchObject({
       focus: doc("b"),
       recent: [tab("files"), doc("a")],
       forward: [],
@@ -91,7 +91,7 @@ describe("moveWorkspace", () => {
       type: "reconcile",
       available: { tabs: [], documents: ["b"], steps: [] },
     });
-    expect(left).toEqual({ focus: doc("b"), recent: [], forward: [] });
+    expect(left).toMatchObject({ focus: doc("b"), recent: [], forward: [] });
     expect(run(open(doc("a")), { type: "back" }, { type: "reset" })).toEqual(INITIAL_WORKSPACE);
   });
 
@@ -116,7 +116,7 @@ describe("moveWorkspace", () => {
       type: "reconcile",
       available,
     });
-    expect(gone).toEqual({ focus: tab("files"), recent: [], forward: [] });
+    expect(gone).toMatchObject({ focus: tab("files"), recent: [], forward: [] });
     // A removed extension panel lands on Details; a missing PR, MCP or family tab on Changes.
     expect(run(open(tab("adapter:p:x")), { type: "reconcile", available }).focus).toEqual(
       tab("task"),
@@ -136,6 +136,70 @@ describe("moveWorkspace", () => {
   it("restores the last inspector tab instead of resetting to Changes", () => {
     expect(inspectorTabOf(INITIAL_WORKSPACE)).toBe("changes");
     expect(inspectorTabOf(run(open(tab("pr")), open(doc("a"))))).toBe("pr");
+  });
+});
+
+describe("the sidebar's panels", () => {
+  const toggle = (t: string): WorkspaceAction => ({ type: "togglePanel", tab: t as never });
+
+  it("opens views next to each other, and closes one without the others", () => {
+    const s = run(open(tab("tools")), toggle("files"), toggle("changes"));
+    expect(s.panels).toMatchObject({ open: true, expanded: ["files", "changes"] });
+    expect(s.focus).toEqual(tab("changes"));
+    const one = moveWorkspace(s, toggle("files"));
+    expect(one.panels.expanded).toEqual(["changes"]);
+    expect(one.focus).toEqual(tab("changes"));
+    // The focused one leaves the list itself.
+    expect(moveWorkspace(one, toggle("changes"))).toMatchObject({
+      focus: tab("tools"),
+      panels: { open: true, expanded: [] },
+    });
+  });
+
+  it("is never one of its own views", () => {
+    const s = run(open(tab("tools")));
+    expect(s.panels).toMatchObject({ open: true, expanded: [] });
+    expect(moveWorkspace(s, toggle("tools"))).toBe(s);
+  });
+
+  it("asks again for a view that is open, and reopens one that was closed", () => {
+    const s = run(open(tab("files")));
+    const again = moveWorkspace(s, open(tab("files")));
+    expect(again.panels.expanded).toEqual(["files"]);
+    expect(again.panels.asked).toBe(s.panels.asked + 1);
+    const back = run(open(tab("files")), open(tab("changes")), toggle("files"), { type: "back" });
+    expect(back.focus).toEqual(tab("files"));
+    expect(back.panels.expanded).toEqual(["changes", "files"]);
+  });
+
+  it("shows a view beside the document that is read, one Back away", () => {
+    const s = run(open(doc("a")), { type: "revealPanel", tab: "files" });
+    expect(s).toMatchObject({ focus: doc("a"), recent: [tab("files")] });
+    expect(s.panels).toMatchObject({ open: true, expanded: ["files"] });
+    expect(inspectorTabOf(s)).toBe("files");
+  });
+
+  it("closes with its setup kept", () => {
+    const height: WorkspaceAction = { type: "resizePanel", tab: "files", height: 300 };
+    const s = run(open(tab("files")), height, { type: "closePanels" });
+    expect(s.focus).toEqual({ kind: "primary" });
+    expect(s.panels).toMatchObject({ open: false, expanded: ["files"], heights: { files: 300 } });
+    expect(moveWorkspace(s, open(tab("tools"))).panels).toMatchObject({
+      open: true,
+      expanded: ["files"],
+    });
+    const reading = run(open(tab("files")), open(doc("a")), { type: "closePanels" });
+    expect(reading.focus).toEqual(doc("a"));
+    expect(
+      moveWorkspace(s, { type: "resizePanel", tab: "files", height: null }).panels.heights,
+    ).toEqual({});
+  });
+
+  it("drops a view that went away, and opens nothing in its place", () => {
+    const available = { tabs: ["changes", "task", "files"] as never[], documents: [], steps: [] };
+    const s = run(open(tab("files")), open(tab("adapter:p:x")), { type: "reconcile", available });
+    expect(s.panels.expanded).toEqual(["files"]);
+    expect(s.focus).toEqual(tab("task"));
   });
 });
 

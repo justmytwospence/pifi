@@ -35,7 +35,7 @@ flowchart LR
 - **Sessions** is the work in progress: what needs you, what is working and what is recent, on every host. One tap opens a session, including a waiting child. It is where the app opens.
 - **Projects** is choosing where to work: each repository, then each host's main checkout and linked worktrees. One tap on a worktree's primary session opens it; New session is a separate action.
 
-Everything else (Activity, Board, Automations, Tasks, Queue, Time, Settings) is under **More**. A conversation is the only place where a session's question or approval is answered; other pages link to it.
+Everything else (Activity, Board, Automations, Tasks, Queue, Time, Settings) is on the wide rail, and under **More** on a phone. A conversation is the only place where a session's question or approval is answered; other pages link to it.
 
 ## Three questions
 

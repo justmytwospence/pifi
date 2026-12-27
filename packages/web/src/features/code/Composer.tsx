@@ -17,6 +17,7 @@ import { IconButton } from "../../components/ui/IconButton";
 import { Menu, type MenuItem } from "../../components/ui/Menu";
 import { Dialog, Sheet } from "../../components/ui/Overlay";
 import { Spinner } from "../../components/ui/Spinner";
+import { Switch } from "../../components/ui/Switch";
 import { TextArea } from "../../components/ui/TextArea";
 import { TextLink } from "../../components/ui/TextLink";
 import { cn } from "../../lib/cn";
@@ -39,7 +40,7 @@ export type { ComposerProps } from "./useComposerController";
 
 const SEND_LABEL = { prompt: "Send", followUp: "Queue message", steer: "Steer" } as const;
 const ROUND =
-  "tap inline-flex h-8 min-w-8 shrink-0 items-center justify-center gap-1 rounded-full transition-colors disabled:pointer-events-none disabled:opacity-55";
+  "tap inline-flex size-8 shrink-0 items-center justify-center gap-1 rounded-full transition-colors pointer-coarse:size-11 disabled:pointer-events-none disabled:opacity-55";
 
 /** Vim's mode, as a coloured pill beside the box and the box's focus colour (like a statusline). */
 const VIM_MODE = {
@@ -176,9 +177,11 @@ export function Composer(props: ComposerProps) {
 
   // Running without a queue: the reason shows instead of a button that cannot work.
   const showSend = !notice && !(running && !primaryMode);
-  const showModes = !notice && running && (modes.steer || modes.followUp);
+  const showModes = !notice && running && modes.steer && modes.followUp;
   const placeholder = !running
-    ? "Message Pi… (/ for commands)"
+    ? mobile
+      ? "Message Pi…"
+      : "Message Pi… (/ for commands)"
     : primaryMode === "followUp"
       ? "Queue a message for when Pi finishes…"
       : primaryMode === "steer"
@@ -458,31 +461,16 @@ export function Composer(props: ComposerProps) {
             )}
 
             {showModes && (
-              <fieldset
-                aria-label="While Pi works"
-                data-testid="steer-queue-toggle"
-                className="m-0 flex min-w-0 items-center gap-1 border-0 px-2.5 pt-2 pb-0"
-              >
-                {(
-                  [
-                    ["steer", "Steer", modes.steer],
-                    ["queue", "Queue", modes.followUp],
-                  ] as const
-                ).map(
-                  ([value, label, available]) =>
-                    available && (
-                      <button
-                        key={value}
-                        type="button"
-                        aria-pressed={primaryMode === (value === "steer" ? "steer" : "followUp")}
-                        onClick={() => c.setSendMode(value)}
-                        className="tap inline-flex h-7 items-center rounded-full px-2.5 text-xs font-medium text-muted transition-colors hover:bg-surface-2 hover:text-text aria-pressed:bg-accent-soft aria-pressed:text-accent"
-                      >
-                        {label}
-                      </button>
-                    ),
-                )}
-              </fieldset>
+              <div data-testid="steer-queue-toggle" className="flex min-w-0 px-1.5 pt-1.5">
+                <Switch
+                  label="Queue instead of steer"
+                  offText="Steer"
+                  onText="Queue"
+                  checked={primaryMode === "followUp"}
+                  onChange={(queue) => c.setSendMode(queue ? "queue" : "steer")}
+                  className="min-h-7 text-xs font-medium"
+                />
+              </div>
             )}
 
             <div
@@ -682,20 +670,10 @@ export function Composer(props: ComposerProps) {
                     disabled={c.sendDisabled}
                     onClick={() => primaryMode && void c.send(primaryMode)}
                     {...(primaryMode ? c.tapToSend(primaryMode, !c.sendDisabled) : {})}
-                    className={cn(
-                      ROUND,
-                      "bg-accent text-accent-fg hover:bg-accent-hover",
-                      running && "px-3 text-xs font-semibold",
-                    )}
+                    className={cn(ROUND, "bg-accent text-accent-fg hover:bg-accent-hover")}
                   >
                     {c.busy ? (
                       <Spinner className="size-4" />
-                    ) : running ? (
-                      primaryMode === "steer" ? (
-                        "Steer"
-                      ) : (
-                        "Queue"
-                      )
                     ) : (
                       <ArrowUp aria-hidden className="size-4" />
                     )}

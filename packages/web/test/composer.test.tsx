@@ -105,20 +105,29 @@ describe("Composer", () => {
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
   });
 
-  it("names Steer or Queue while Pi works and sends that way", async () => {
-    render(<Harness ctx={context(session("s2", { runtime: "running" }))} />);
-    fireEvent.click(screen.getByRole("button", { name: "Steer" }));
-    type("now");
-    const send = screen.getByTestId("send");
-    expect(send.textContent).toBe("Steer");
-    fireEvent.click(send);
-    await waitFor(() =>
+  it.each([
+    ["steer", "Steer"],
+    ["followUp", "Queue message"],
+  ])(
+    "switches between steering and queueing, and one Send sends once as %s",
+    async (mode, name) => {
+      render(<Harness ctx={context(session(`s2_${mode}`, { runtime: "running" }))} />);
+      type("now");
+      const toggle = screen.getByRole("switch", { name: "Queue instead of steer" });
+      const queued = () => toggle.getAttribute("aria-checked") === "true";
+      // There and back, or there: moving the switch sends nothing.
+      fireEvent.click(toggle);
+      if (queued() !== (mode === "followUp")) fireEvent.click(toggle);
+      expect(toggle.textContent).toBe(mode === "followUp" ? "Queue" : "Steer");
+      expect(codeApi.prompt).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name }));
+      await waitFor(() => expect(codeApi.prompt).toHaveBeenCalledTimes(1));
       expect(codeApi.prompt).toHaveBeenCalledWith(
-        "s2",
-        expect.objectContaining({ text: "now", mode: "steer" }),
-      ),
-    );
-  });
+        `s2_${mode}`,
+        expect.objectContaining({ text: "now", mode }),
+      );
+    },
+  );
 
   it("keeps what was typed while the message was sending", async () => {
     let done = () => {};

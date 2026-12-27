@@ -2,6 +2,7 @@
 import type { ActionEffects, Panel } from "@pifi/protocol";
 import type { LucideIcon } from "lucide-react";
 import type { Tone } from "../../components/ui/Badge";
+import type { InspectorTab } from "./context";
 import { TOOL_GROUPS, type ToolGroup } from "./inspectorTabs";
 import type { CommandEntry } from "./model";
 
@@ -20,6 +21,8 @@ export interface ToolEntry {
   searchOnly?: boolean;
   /** Why it cannot be used now. */
   disabled?: string;
+  /** The view it opens; everything else is an action. */
+  view?: InspectorTab;
   run: () => void;
 }
 

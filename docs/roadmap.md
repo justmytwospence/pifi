@@ -22,14 +22,14 @@ Every item is open until its check has been observed on a deployment or in CI. C
 
 | # | Step | Done when | Status |
 |---|---|---|---|
-| 1 | Define the product | [The model](model.md), [the specification](spec.md#1-product-contract) and [features](features.md) describe the four nouns and three targets | Open |
-| 2 | Certify the installed Pi and make adoption observable | Both hosts run a Pi inside the [tested range](compatibility.md); `pifi run` says when it fell back to local Pi and why | Open |
-| 3 | Typed dialogs, delivery receipts and private device sign-in | An answer counts only once Pi accepted it; races, lost acknowledgements and hostile input have failure tests; older peers keep working | Open |
-| 4 | Sessions, Projects and the New session sheet | Fixed Sessions / Projects / More navigation; Needs you, Working, Recent; repositories and worktrees per host | Open |
-| 5 | One conversation on every width | One composer and request surface; Changes and Tools one tap away; drafts survive resize, rotation and Back | Open |
-| 6 | Port the maintained Pi plugin workflows | Every interactive workflow in the plugin inventory has a generic, structured, view or action path with an end-to-end fixture; none is terminal-only | Open |
-| 7 | Leaving the desk | Notification setup shows the device's real state; a tap opens the exact request cold, warm and through sign-in; reconnects and older clients work | Open |
-| 8 | Delete what was replaced, pair the pins, deploy | No parallel session layout, inspector rail, navigation editor or Ask corner remains; the full real-device run passes on dev | Open |
+| 1 | Define the product | [The model](model.md), [the specification](spec.md#1-product-contract) and [features](features.md) describe the four nouns and three targets | Done on dev |
+| 2 | Certify the installed Pi and make adoption observable | Both hosts run a Pi inside the [tested range](compatibility.md); `pifi run` says when it fell back to local Pi and why | Done on dev |
+| 3 | Typed dialogs, delivery receipts and private device sign-in | An answer counts only once Pi accepted it; races, lost acknowledgements and hostile input have failure tests; older peers keep working | Done on dev |
+| 4 | Sessions, Projects and the New session sheet | Sessions and Projects first, the other destinations on the wide rail and under More on a phone; Needs you, Working, Recent; repositories and worktrees per host | Done on dev |
+| 5 | One conversation on every width | One composer and request surface; Changes and Tools one tap away; drafts survive resize, rotation and Back | Done on dev |
+| 6 | Port the maintained Pi plugin workflows | Every interactive workflow in the plugin inventory has a generic, structured, view or action path with an end-to-end fixture; none is terminal-only | Done on dev |
+| 7 | Leaving the desk | Notification setup shows the device's real state; a tap opens the exact request cold, warm and through sign-in; reconnects and older clients work | On dev; a real iPhone tap is still unverified |
+| 8 | Delete what was replaced, pair the pins, deploy | No parallel session layout, inspector rail, navigation editor or Ask corner remains; the full real-device run passes on dev | On dev; the real-device run is outstanding |
 
 Steps 1 to 8 are the order of engineering, not of release. Every backend increment keeps the previous web app working, and nothing is promoted to `main` part way.
 

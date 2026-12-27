@@ -369,6 +369,8 @@ export function Navigator({
       <Menu
         label="Host and scope"
         items={menuItems}
+        align="start"
+        floating
         // A long name ends in an ellipsis instead of running past a narrow list.
         className="max-w-full"
         trigger={(p) => (
@@ -445,14 +447,14 @@ export function Navigator({
   const listBody = (
     <ListDensityContext.Provider value={fit.density}>
       {screen && <ScreenTop />}
-      <div className={cn(screen && "px-2 pt-1")}>
+      <div className={cn(screen && "pt-1")}>
         {activityCount > 0 && prefs.filter !== "archived" && (
           <Link
             to="/attention"
             state={BACK_STATE}
             data-testid="activity-row"
             data-keyboard-item
-            className="mb-2 flex min-h-11 items-center gap-3 border-b border-border px-2 text-sm hover:bg-surface-2/70"
+            className="mb-2 flex min-h-11 items-center gap-3 border-b border-border px-4 text-sm outline-offset-[-2px] hover:bg-surface-2/70"
           >
             <Activity aria-hidden className="size-4 shrink-0 text-warning" />
             <span className="min-w-0 flex-1 truncate font-medium">Activity</span>
@@ -603,7 +605,7 @@ export function Navigator({
         data-scroll-root
         data-list-density={fit.density}
         data-density-animate={fit.animate ? "" : undefined}
-        className="@container relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain bg-bg px-2 pt-1"
+        className="@container relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain bg-bg pt-1"
       >
         {listBody}
       </div>
@@ -651,7 +653,7 @@ function SessionSection({ section, ...rowProps }: RowProps & { section: NavSecti
       <h3
         id={headingId}
         className={cn(
-          "flex items-center gap-1.5 px-2 pt-1 pb-0.5 text-xs font-semibold",
+          "flex items-center gap-1.5 px-4 pt-1 pb-1 text-xs font-semibold",
           needs ? "text-warning" : "text-subtle",
         )}
       >
@@ -877,8 +879,10 @@ function SessionRow({
         }}
         aria-current={selected ? "page" : undefined}
         className={cn(
-          // A phone centres a one-line row in its card; the wide list keeps it at the top.
-          "flex min-h-[52px] min-w-0 items-start rounded-lg px-2 py-[7px] outline-offset-[-2px] pointer-fine:min-h-11 pointer-fine:py-1 phone:items-center",
+          // A phone centres a one-line row; the wide list keeps it at the top. The row runs from
+          // edge to edge, so its tint does too: only a started session's content is indented.
+          "flex min-h-[52px] min-w-0 items-start px-4 py-[7px] outline-offset-[-2px] pointer-fine:min-h-11 pointer-fine:py-1 phone:items-center",
+          row.startedDepth === 1 && "pl-8",
           selected && rowProps.framed && "bg-[var(--workspace-selection)] text-text",
           selected && !rowProps.framed && "bg-surface-2",
           !selected && "hover:bg-surface-2/70",
@@ -917,7 +921,7 @@ function SessionRow({
     </div>
   );
   return (
-    <li data-flip-id={session.id} className={cn("min-w-0", row.startedDepth === 1 && "ml-4")}>
+    <li data-flip-id={session.id} className="min-w-0">
       {swipeable ? (
         <SwipeRow leading={leading} trailing={trailing}>
           {line}

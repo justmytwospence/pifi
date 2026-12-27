@@ -21,6 +21,18 @@ export interface WorkspaceState {
   recent: WorkspaceFocus[];
   /** What Back left, nearest last: Forward returns there until something else is opened. */
   forward: WorkspaceFocus[];
+  panels: WorkspacePanels;
+}
+
+/** The sidebar: its views open one by one and stay open beside whatever the focus is on. */
+export interface WorkspacePanels {
+  open: boolean;
+  /** The open views; the sidebar draws them in its own fixed order. */
+  expanded: InspectorTab[];
+  /** Heights the person set, in px. */
+  heights: Partial<Record<InspectorTab, number>>;
+  /** Counts the times a view was asked for, so asking again brings it back into sight. */
+  asked: number;
 }
 
 /** What still exists: the views a focus may name. */
@@ -38,11 +50,25 @@ export type WorkspaceAction =
   | { type: "back" }
   | { type: "forward" }
   | { type: "reconcile"; available: WorkspaceAvailable }
+  /** Open or close one of the sidebar's views; the others stay as they are. */
+  | { type: "togglePanel"; tab: InspectorTab }
+  /** Show one of its views without putting away the document that is read. */
+  | { type: "revealPanel"; tab: InspectorTab }
+  /** Null: back to its share of the sidebar. */
+  | { type: "resizePanel"; tab: InspectorTab; height: number | null }
+  /** Close the sidebar; what was open in it is there when it opens again. */
+  | { type: "closePanels" }
   | { type: "reset" };
 
 export const RECENT_MAX = 12;
 export const PRIMARY: WorkspaceFocus = { kind: "primary" };
-export const INITIAL_WORKSPACE: WorkspaceState = { focus: PRIMARY, recent: [], forward: [] };
+export const NO_PANELS: WorkspacePanels = { open: false, expanded: [], heights: {}, asked: 0 };
+export const INITIAL_WORKSPACE: WorkspaceState = {
+  focus: PRIMARY,
+  recent: [],
+  forward: [],
+  panels: NO_PANELS,
+};
 
 /** The identity of a focus: equal foci have equal keys. */
 export function focusKey(f: WorkspaceFocus): string {
@@ -60,10 +86,25 @@ export function focusKey(f: WorkspaceFocus): string {
 
 const same = (a: WorkspaceFocus, b: WorkspaceFocus) => focusKey(a) === focusKey(b);
 
-function popRecent(recent: WorkspaceFocus[], forward: WorkspaceFocus[]): WorkspaceState {
+function popRecent(
+  recent: WorkspaceFocus[],
+  forward: WorkspaceFocus[],
+  panels: WorkspacePanels,
+): WorkspaceState {
   const rest = [...recent];
   const focus = rest.pop() ?? PRIMARY;
-  return { focus, recent: rest, forward: forward.filter((f) => !same(f, focus)) };
+  return { focus, recent: rest, forward: forward.filter((f) => !same(f, focus)), panels };
+}
+
+/** The sidebar with `tab` open in it. Tools is the sidebar itself, never one of its views. */
+function reveal(panels: WorkspacePanels, tab: InspectorTab): WorkspacePanels {
+  const known = tab === "tools" || panels.expanded.includes(tab);
+  return {
+    ...panels,
+    open: true,
+    expanded: known ? panels.expanded : [...panels.expanded, tab],
+    asked: panels.asked + 1,
+  };
 }
 
 /** `f` at the end of a history, once; the conversation is where a history starts, never in one. */
@@ -100,27 +141,75 @@ const unchanged = (s: WorkspaceState, recent: WorkspaceFocus[], forward: Workspa
   recent.length === s.recent.length && forward.length === s.forward.length;
 
 export function moveWorkspace(state: WorkspaceState, action: WorkspaceAction): WorkspaceState {
+  const { panels } = state;
+  const next = move(state, action);
+  // Whatever leads to a view (a link, Back) finds it open. One that only stands in for a view that
+  // went away is not opened unasked.
+  return next.focus.kind === "inspector" &&
+    !same(next.focus, state.focus) &&
+    next.panels === panels &&
+    action.type !== "reconcile"
+    ? { ...next, panels: reveal(panels, next.focus.tab) }
+    : next;
+}
+
+function move(state: WorkspaceState, action: WorkspaceAction): WorkspaceState {
+  const { panels } = state;
   switch (action.type) {
+    case "togglePanel": {
+      const { tab } = action;
+      if (tab === "tools") return state;
+      if (!panels.expanded.includes(tab)) return move(state, { type: "revealPanel", tab });
+      const focused = state.focus.kind === "inspector" && state.focus.tab === tab;
+      return {
+        ...state,
+        focus: focused ? { kind: "inspector", tab: "tools" } : state.focus,
+        panels: { ...panels, expanded: panels.expanded.filter((t) => t !== tab) },
+      };
+    }
+    case "revealPanel": {
+      const focus: WorkspaceFocus = { kind: "inspector", tab: action.tab };
+      const shown = reveal(panels, action.tab);
+      return state.focus.kind === "document"
+        ? { ...state, recent: remember(state.recent, focus), panels: shown }
+        : { ...move(state, { type: "open", focus }), panels: shown };
+    }
+    case "resizePanel": {
+      const heights = { ...panels.heights };
+      if (action.height === null) delete heights[action.tab];
+      else heights[action.tab] = action.height;
+      return { ...state, panels: { ...panels, heights } };
+    }
+    case "closePanels": {
+      const closed = panels.open ? { ...panels, open: false } : panels;
+      if (state.focus.kind === "inspector")
+        return { ...move(state, { type: "open", focus: PRIMARY }), panels: closed };
+      return closed === panels ? state : { ...state, panels: closed };
+    }
     case "open": {
-      if (same(state.focus, action.focus)) return state;
+      // Asked for again: a view closed or scrolled away since then comes back.
+      if (same(state.focus, action.focus))
+        return state.focus.kind === "inspector"
+          ? { ...state, panels: reveal(panels, state.focus.tab) }
+          : state;
       // The previous focus is remembered once, at the end; the new one leaves the history.
       const recent = remember(
         state.recent.filter((f) => !same(f, action.focus)),
         state.focus,
       );
-      return { focus: action.focus, recent, forward: [] };
+      return { focus: action.focus, recent, forward: [], panels };
     }
     case "close": {
       const closed = action.focus ?? state.focus;
       const recent = state.recent.filter((f) => !same(f, closed));
       const forward = state.forward.filter((f) => !same(f, closed));
       if (!same(state.focus, closed))
-        return unchanged(state, recent, forward) ? state : { focus: state.focus, recent, forward };
-      return popRecent(recent, forward);
+        return unchanged(state, recent, forward) ? state : { ...state, recent, forward };
+      return popRecent(recent, forward, panels);
     }
     case "back":
       if (!canGoBack(state)) return state;
-      return popRecent(state.recent, remember(state.forward, state.focus));
+      return popRecent(state.recent, remember(state.forward, state.focus), panels);
     case "forward": {
       const forward = [...state.forward];
       const focus = forward.pop();
@@ -129,23 +218,27 @@ export function moveWorkspace(state: WorkspaceState, action: WorkspaceAction): W
         state.recent.filter((f) => !same(f, focus)),
         state.focus,
       );
-      return { focus, recent, forward };
+      return { focus, recent, forward, panels };
     }
     case "reconcile": {
       const a = action.available;
       const recent = state.recent.filter((f) => exists(f, a));
       const forward = state.forward.filter((f) => exists(f, a));
+      const expanded = panels.expanded.filter((t) => exists({ kind: "inspector", tab: t }, a));
+      const left = expanded.length === panels.expanded.length ? panels : { ...panels, expanded };
       if (exists(state.focus, a))
-        return unchanged(state, recent, forward) ? state : { focus: state.focus, recent, forward };
+        return unchanged(state, recent, forward) && left === panels
+          ? state
+          : { focus: state.focus, recent, forward, panels: left };
       if (state.focus.kind === "inspector") {
         const tab = fallbackTab(state.focus.tab);
         const focus: WorkspaceFocus = a.tabs.includes(tab)
           ? { kind: "inspector", tab }
           : { kind: "inspector", tab: "changes" };
         const others = (list: WorkspaceFocus[]) => list.filter((f) => !same(f, focus));
-        return { focus, recent: others(recent), forward: others(forward) };
+        return { focus, recent: others(recent), forward: others(forward), panels: left };
       }
-      return popRecent(recent, forward);
+      return popRecent(recent, forward, left);
     }
     case "reset":
       return INITIAL_WORKSPACE;

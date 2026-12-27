@@ -2,9 +2,11 @@ import { Suspense, useEffect } from "react";
 import { type Location, Navigate, Route, Routes, useLocation } from "react-router";
 import { ErrorBoundary } from "../components/ui/ErrorBoundary";
 import { EmptyState, PageLoading } from "../components/ui/states";
+import { shell } from "../native/native";
 import { AppShell } from "./AppShell";
 import { AuthGate } from "./AuthGate";
 import { lazyWithReload, preloadWhenIdle } from "./lazyWithReload";
+import { useBreakpoint } from "./useBreakpoint";
 
 const CodeView = lazyWithReload(() => import("../features/code"));
 const FeedDetailView = lazyWithReload(() => import("../features/feeds/FeedDetail"));
@@ -93,6 +95,12 @@ function LegacyEnrollRedirect() {
 function LegacyDeskRedirect() {
   const l = useLocation();
   return <Navigate to={{ pathname: "/ask", search: l.search, hash: l.hash }} replace />;
+}
+
+/** The phone's and the app's page; the wide rail shows those destinations itself. */
+function MorePage() {
+  const wide = useBreakpoint() !== "mobile" && shell() !== "native";
+  return wide ? <Navigate to="/settings" replace /> : <MoreView />;
 }
 
 function NotFound() {
@@ -264,7 +272,7 @@ export function ShellRoutes({ location }: { location?: Location }) {
         path="more"
         element={
           <Page>
-            <MoreView />
+            <MorePage />
           </Page>
         }
       />

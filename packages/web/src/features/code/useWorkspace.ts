@@ -99,6 +99,11 @@ export function showConversation(sessionId: string): void {
   useDocuments.getState().activate(sessionId, null);
 }
 
+/** Close the sidebar. A document read beside it stays. */
+export function closePanels(sessionId: string): void {
+  useWorkspaceStore.getState().dispatch(sessionId, { type: "closePanels" });
+}
+
 // Sign-out resets the sync store (`hydrated` falls): the workspace and its open documents go too.
 syncStore.subscribe((s, prev) => {
   if (prev.hydrated && !s.hydrated) {

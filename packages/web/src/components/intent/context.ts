@@ -1,5 +1,5 @@
 import type { ActionEffects, InteractionResponse } from "@pifi/protocol";
-import { createContext, useContext } from "react";
+import { createContext, type ReactNode, useContext } from "react";
 
 /** Handlers available to a rendered UINode tree. */
 export interface IntentHandlers {
@@ -22,6 +22,10 @@ export interface IntentHandlers {
     keys?: boolean;
     /** Half-height dock: long option descriptions fold to two lines until chosen. */
     dense?: boolean;
+    /** The form fills a bounded box: its question scrolls, its steps and buttons never do. */
+    fitForm?: boolean;
+    /** Delivery status or failure, shown between the question and the buttons (`fitForm`). */
+    feedback?: ReactNode;
   };
 }
 

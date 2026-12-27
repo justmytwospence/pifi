@@ -4,7 +4,7 @@ A session is a Pi conversation on one host. Open it from **Sessions** or choose 
 
 Starting a session is explicit. A retry of the same submission from the same open launcher reuses its request ID, so a lost response does not start another Pi. The coordinator remembers the last 128 launch receipts for each device, not a second copy of the prompt. Editing your instructions or target makes a different request.
 
-On a wide screen the session is one workspace: the conversation stays readable while what you inspect (a file, a diff, the steps of a run, an inspector tab) opens in the region beside it, and closing it returns you where you were. On a compact window or a phone one of them shows at a time, and Back returns to the conversation. The [specification](spec.md#the-workspace-contract) lists what each width keeps.
+On a wide screen the session is one workspace: the views you inspect open in a sidebar on the right, several at once, while the conversation or an open file keeps the main area. Closing the sidebar keeps its setup for next time. On a compact window or a phone one of them shows at a time, and Back returns to the conversation. The [specification](spec.md#the-workspace-contract) lists what each width keeps.
 
 ## The conversation
 
@@ -21,7 +21,7 @@ The transcript shows what Pi said and did: messages, the tools it ran (a command
 
 The prompt box works like Pi's own, and follows the host's Pi keybindings ([keyboard shortcuts](keyboard-shortcuts.md#prompt-box)).
 
-- **Steer or queue.** While Pi works, Enter steers the current turn; `Alt+Enter` queues the message as a follow-up, and `Alt+Up` takes queued messages back into the box. A failed send is a dismissable toast with Retry, and the box says why Pi cannot take messages when it cannot.
+- **Steer or queue.** While Pi works, a switch in the message box chooses between steering the current turn and queueing for after it. Moving it sends nothing. `Alt+Enter` queues the message as a follow-up, and `Alt+Up` takes queued messages back into the box. A failed send is a dismissable toast with Retry, and the box says why Pi cannot take messages when it cannot.
 - **Slash commands.** `/` opens the picker of Pi's commands, skills and prompt templates, and any a plugin's adapter adds.
 - **Model and effort.** Open **Tools → Model and context** to change your model, thinking level and context. The same controls appear in Activity above the input.
 - **Vim editing** is opt-in: Settings › This device › Composer › Vim editing is Follow Pi (on when the session's Pi edits with `pi-vim`), On or Off. Normal, Insert and Visual modes, a mode pill beside the box and a block cursor ([details](keyboard-shortcuts.md#vim-editing-in-the-prompt-box)).
@@ -30,7 +30,7 @@ The prompt box works like Pi's own, and follows the host's Pi keybindings ([keyb
 
 ## The inspector
 
-Open **Tools** for the views below. The reader opens beside the conversation where there is room; otherwise it opens over it. Back returns to your previous view. `Alt+[` and `Alt+]` step between available views.
+Open **Tools** for the views below. On a wide screen it is a sidebar: press a view to open or close it in place, open as many as you like, and drag the line under one to resize it (double-click puts it back). An open file takes the main area, with the chat one tab away, or stands beside the chat once you close the sidebar. On a narrower window the same list is a drawer, and a phone opens one view at a time. `Alt+[` and `Alt+]` open the previous and next view.
 
 | Tab | What it shows |
 |---|---|

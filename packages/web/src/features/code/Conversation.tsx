@@ -150,7 +150,8 @@ export function ConversationBody({
   const d = useComposerDraft(session.id);
   const dock = useRequestDock(session.id, focusInteractionId);
   const readOnly = interactionReadOnly(ctx);
-  const [overlay, overlayHeight] = useElementHeight<HTMLDivElement>();
+  // The full reader covers the pane: its height is never the room the composer needs.
+  const [overlay, overlayHeight] = useElementHeight<HTMLDivElement>(dock.full);
   useSubagentRefresh(session);
   useProvideCommands("conversation", {
     "session.rename": () => actions.openRename(),

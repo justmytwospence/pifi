@@ -13,6 +13,7 @@ import {
   FileText,
   ListTodo,
   MessageSquareReply,
+  TriangleAlert,
 } from "lucide-react";
 import {
   Fragment,
@@ -561,14 +562,17 @@ function AssessmentBody({
         <section
           data-testid="assessment-blockers"
           aria-label={legacy ? "Still unresolved" : "Open questions"}
-          className="max-w-[80ch] min-w-0 rounded-lg border-l-4 border-warning bg-warning-soft px-3 py-2.5"
+          className="flex max-w-[80ch] min-w-0 items-start gap-2 rounded-lg bg-warning-soft px-3 py-2.5"
         >
-          {legacy && (
-            <h3 className="pb-1 text-xs font-semibold text-subtle uppercase">Still unresolved</h3>
-          )}
-          <p className="min-w-0 text-sm font-medium whitespace-pre-wrap break-words text-text">
-            {callout}
-          </p>
+          <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
+          <div className="min-w-0">
+            {legacy && (
+              <h3 className="pb-1 text-xs font-semibold text-subtle uppercase">Still unresolved</h3>
+            )}
+            <p className="min-w-0 text-sm font-medium whitespace-pre-wrap break-words text-text">
+              {callout}
+            </p>
+          </div>
         </section>
       )}
       {legacy && !review.replyUnavailable && (

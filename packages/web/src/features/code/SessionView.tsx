@@ -1,10 +1,11 @@
-import { Ellipsis, FileDiff, LayoutGrid } from "lucide-react";
+import { Ellipsis, FileDiff, LayoutGrid, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation } from "react-router";
 import { useSwipeBack } from "../../app/chrome";
 import { useBreakpoint, useCoarsePointer, useShortViewport } from "../../app/useBreakpoint";
 import { useTypingInComposer } from "../../app/useComposing";
+import { IconButton } from "../../components/ui/IconButton";
 import { Drawer } from "../../components/ui/Overlay";
 import { Screen, type ScreenAction } from "../../components/ui/Screen";
 import { Splitter } from "../../components/ui/Splitter";
@@ -44,11 +45,13 @@ import {
   isOverlayEntry,
   navigationKey,
   readerFrame,
+  sidebarBeside,
 } from "./sessionLayout";
 import { usePullRequest } from "./usePullRequest";
 import { useReaderEntry } from "./useReaderEntry";
 import {
   canStepWithin,
+  closePanels,
   leaveFocus,
   showConversation,
   useWorkspace,
@@ -56,7 +59,13 @@ import {
   type WorkspaceRequest,
 } from "./useWorkspace";
 import { WorkspaceHistory } from "./WorkspaceHistory";
-import { besideWidth, inspectorTabOf, PRIMARY, type WorkspaceFocus } from "./workspace";
+import {
+  besideWidth,
+  INITIAL_WORKSPACE,
+  inspectorTabOf,
+  PRIMARY,
+  type WorkspaceFocus,
+} from "./workspace";
 
 export { Conversation } from "./Conversation";
 
@@ -70,9 +79,9 @@ const FILE_LIST: WorkspaceFocus = { kind: "inspector", tab: "files" };
 const STANDING: readonly InspectorTab[] = ["pr", "extensions", "tools", "model", "jobs"];
 
 /**
- * One session at every width: its bar, its conversation and at most one thing read beside or over
- * it. The conversation and the reader are each mounted once and only change places, so a change
- * of width, a drawer or a page costs neither what was typed nor what was being read.
+ * One session at every width: its bar, its conversation, a document or a run's steps, and the
+ * sidebar with its views. Each is mounted once and only changes places, so a change of width, a
+ * drawer or a page costs neither what was typed nor what was being read.
  */
 export function SessionWorkspace({
   ctx,
@@ -100,12 +109,18 @@ export function SessionWorkspace({
   const { surface, setSurface, terminal, output, tree } = controls;
   const body = useStableHost(`${COLUMN} relative`);
   const reader = useStableHost(COLUMN);
+  const sidebar = useStableHost(COLUMN);
 
-  // The pull request is polled only while its view is the one shown.
-  const readingPr = useWorkspaceStore((s) => {
-    const f = s.sessions[sessionId]?.focus;
-    return f?.kind === "inspector" && f.tab === "pr";
-  });
+  const maximized = useMaximized(sessionId);
+  const inMain = useDocuments((s) => !!s.inMain[sessionId]);
+  const setMaximized = useDocuments((s) => s.setMaximized);
+  const geometry = { width, breakpoint, maximized, short, inMain };
+  // The pull request is polled only while its view shows.
+  const stored = useWorkspaceStore((s) => s.sessions[sessionId]) ?? INITIAL_WORKSPACE;
+  const readingPr = phone
+    ? stored.focus.kind === "inspector" && stored.focus.tab === "pr"
+    : (stored.focus.kind === "inspector" || sidebarBeside(stored, geometry)) &&
+      stored.panels.expanded.includes("pr");
   const github = usePullRequest(ctx, readingPr);
   const available = useInspectorTabs(ctx, github);
   const { tabs } = available;
@@ -131,13 +146,9 @@ export function SessionWorkspace({
     focusInteractionId ? null : (tabRequest ?? null),
     phone ? FILE_LIST : PRIMARY,
   );
-  const { focus } = workspace.state;
+  const { focus, panels } = workspace.state;
 
   const docs = useSessionDocuments(sessionId);
-  const maximized = useMaximized(sessionId);
-  const inMain = useDocuments((s) => !!s.inMain[sessionId]);
-  const setMaximized = useDocuments((s) => s.setMaximized);
-  const geometry = { width, breakpoint, maximized, short, inMain };
   const frame = clearing ? "closed" : readerFrame(workspace.state, geometry);
   const open = frame !== "closed";
   const covered = frame === "page" || frame === "place";
@@ -146,29 +157,47 @@ export function SessionWorkspace({
     !phone &&
     docs.docs.length > 0 &&
     readerFrame(
-      { focus: { kind: "document", id: docs.docs[0]!.id }, recent: [], forward: [] },
+      { ...workspace.state, focus: { kind: "document", id: docs.docs[0]!.id } },
       geometry,
     ) === "place";
 
   const tab = inspectorTabOf(workspace.state);
-  const title = focusTitle(focus, tabs);
+  /** Where the sidebar is: beside the rest, or over it as a drawer or a phone's page. */
+  const sidebarFrame =
+    focus.kind === "inspector" ? frame : sidebarBeside(workspace.state, geometry) ? "beside" : null;
+  const sidebarShown = sidebarFrame !== null && sidebarFrame !== "closed";
+  const title = focus.kind === "inspector" && !phone ? "Tools" : focusTitle(focus, tabs);
+  const views = phone ? [tab] : panels.expanded;
   // Read once for every view and document that shows it, and only while one does.
   const diff = useWorkspaceDiff(
     ctx,
     "all",
-    open &&
-      (focus.kind === "document" ||
-        (focus.kind === "inspector" && (focus.tab === "changes" || focus.tab === "files"))),
+    (open && focus.kind === "document") ||
+      (sidebarShown && (views.includes("changes") || views.includes("files"))),
   );
   const [reveal, setReveal] = useState<{ dir: string; nonce: number } | null>(null);
   const [stepsTarget, setStepsTarget] = useState<HTMLElement | null>(null);
   const stepsKey = focus.kind === "steps" ? focus.key : null;
 
-  const openTab = useCallback(
-    (t: InspectorTab) => workspace.open({ kind: "inspector", tab: t }),
-    [workspace.open],
+  // With room for the sidebar, opening a view leaves the document that is read where it is.
+  const roomBeside = sidebarBeside(
+    { ...INITIAL_WORKSPACE, panels: { ...panels, open: true } },
+    geometry,
   );
-  const close = useCallback(() => showConversation(sessionId), [sessionId]);
+  const openTab = useCallback(
+    (t: InspectorTab) => {
+      if (roomBeside && !maximized)
+        useWorkspaceStore.getState().dispatch(sessionId, { type: "revealPanel", tab: t });
+      else workspace.open({ kind: "inspector", tab: t });
+    },
+    [workspace.open, roomBeside, maximized, sessionId],
+  );
+  /** What is over the conversation goes; a sidebar beside it stays. */
+  const toConversation = useCallback(() => showConversation(sessionId), [sessionId]);
+  const close = useCallback(() => {
+    closePanels(sessionId);
+    if (!roomBeside) showConversation(sessionId);
+  }, [sessionId, roomBeside]);
   const closeSteps = useCallback(() => {
     const f = useWorkspaceStore.getState().sessions[sessionId]?.focus;
     if (f?.kind === "steps") leaveFocus(sessionId, f);
@@ -246,8 +275,9 @@ export function SessionWorkspace({
 
   useProvideCommands("panes", {
     "inspector.toggle": () => {
-      if (open && !maximized) close();
-      else openTab(tab);
+      if (sidebarShown) close();
+      // As it was left, or the last view when none is open.
+      else openTab(panels.expanded.length > 0 && !panels.expanded.includes(tab) ? "tools" : tab);
     },
     "inspector.tab": (t) => openTab(t as InspectorTab),
   });
@@ -268,7 +298,10 @@ export function SessionWorkspace({
   useContributePalette("session-reader", [
     palette("tools", "Tools", () => openTab("tools")),
     ...(ctx.workspace ? [palette("changes", "Review changes", () => openTab("changes"))] : []),
-    ...(open ? [palette("back-to-chat", "Back to chat", close)] : []),
+    ...(open && !(frame === "beside" && focus.kind === "inspector")
+      ? [palette("back-to-chat", "Back to chat", toConversation)]
+      : []),
+    ...(sidebarFrame === "beside" ? [palette("close-sidebar", "Close sidebar", close)] : []),
     ...(shownDoc !== null
       ? [
           {
@@ -307,7 +340,7 @@ export function SessionWorkspace({
   });
   const pending = usePendingInteractions(sessionId).length;
   const compose = () => {
-    close();
+    toConversation();
     setSurface("chat");
     requestAnimationFrame(() =>
       body?.node.querySelector<HTMLElement>("textarea[data-keyboard-composer]")?.focus(),
@@ -316,6 +349,8 @@ export function SessionWorkspace({
 
   const bodySlot = <StableSlot key="body" host={body} />;
   const readerSlot = <StableSlot key="reader" host={reader} />;
+  const sidebarSlot = <StableSlot key="sidebar" host={sidebar} />;
+  const focused = focus.kind === "inspector" ? sidebarSlot : readerSlot;
 
   let layout: React.ReactNode;
   if (phone) {
@@ -408,11 +443,12 @@ export function SessionWorkspace({
         >
           {bodySlot}
         </section>
-        {open && <div className="absolute inset-0 flex min-w-0 flex-col">{readerSlot}</div>}
+        {open && <div className="absolute inset-0 flex min-w-0 flex-col">{focused}</div>}
       </Screen>
     );
   } else {
-    const list = focus.kind === "inspector";
+    // One thing stands beside: the sidebar, or without it a document or a run's steps.
+    const list = sidebarFrame === "beside";
     const pane = list ? "inspector" : "document";
     const limits = PANE_LIMITS[pane];
     const readerWidth = besideWidth(
@@ -448,7 +484,7 @@ export function SessionWorkspace({
           <div className={covered ? "hidden" : COLUMN}>{bodySlot}</div>
           {frame === "place" && <div className={COLUMN}>{readerSlot}</div>}
         </section>
-        {frame === "beside" && (
+        {(list || frame === "beside") && (
           <>
             <Splitter
               label={list ? "Resize tools" : "Resize document"}
@@ -460,11 +496,21 @@ export function SessionWorkspace({
               onReset={() => setPaneSize(pane, limits.default)}
             />
             <aside
-              aria-label={title}
+              aria-label={list ? "Tools" : title}
               className="flex min-h-0 min-w-0 shrink-0 flex-col overflow-hidden"
               style={{ width: readerWidth }}
             >
-              {readerSlot}
+              {list && (
+                <div className="flex h-11 min-w-0 shrink-0 items-center gap-1 pr-2 pl-4">
+                  <h2 className="min-w-0 flex-1 truncate text-callout font-semibold">Tools</h2>
+                  <IconButton
+                    label="Close sidebar"
+                    icon={<X className="size-4" />}
+                    onClick={close}
+                  />
+                </div>
+              )}
+              {list ? sidebarSlot : readerSlot}
             </aside>
           </>
         )}
@@ -483,11 +529,11 @@ export function SessionWorkspace({
           onClose={focus.kind === "steps" ? closeSteps : close}
           title={title}
           width={focus.kind === "steps" ? 480 : 440}
-          headerActions={<WorkspaceHistory {...history} />}
+          headerActions={focus.kind === "steps" ? <WorkspaceHistory {...history} /> : undefined}
           flush
           bodyClassName="flex flex-col"
         >
-          {readerSlot}
+          {focused}
         </Drawer>
       )}
       {/* After the slots, so that what is drawn here is in the document when its effects run. */}
@@ -510,48 +556,64 @@ export function SessionWorkspace({
             ctx={ctx}
             frame={frame}
             focus={focus}
-            title={title}
             surface={surface}
             diff={diff}
             history={history}
-            onClose={close}
             setStepsTarget={setStepsTarget}
-          >
-            <Inspector
-              ctx={ctx}
-              github={github}
-              visible={open && focus.kind === "inspector"}
-              actions={actions}
-              available={available}
-              tab={tab}
-              onTab={openTab}
-              onClose={close}
-              diff={diff}
-              reveal={reveal}
-              options={header.options}
-              commands={{
-                terminal: terminal
-                  ? {
-                      shown: surface === "terminal",
-                      toggle: () => {
-                        close();
-                        setSurface(surface === "terminal" ? "chat" : "terminal");
-                      },
-                    }
-                  : null,
-                tree: ctx.session.nativeHandle
-                  ? () => {
-                      // What is picked shows in the conversation.
-                      close();
-                      setSurface("chat");
-                      tree.setTreeOpen(true);
-                    }
-                  : null,
-                compose,
-              }}
-            />
-          </SessionReader>,
+          />,
           reader.node,
+        )}
+      {sidebar &&
+        createPortal(
+          <Inspector
+            ctx={ctx}
+            github={github}
+            visible={sidebarShown}
+            actions={actions}
+            available={available}
+            tab={tab}
+            onTab={openTab}
+            sidebar={
+              phone
+                ? null
+                : {
+                    panels,
+                    onToggle: (t) =>
+                      useWorkspaceStore
+                        .getState()
+                        .dispatch(sessionId, { type: "togglePanel", tab: t }),
+                    onResize: (t, height) =>
+                      useWorkspaceStore
+                        .getState()
+                        .dispatch(sessionId, { type: "resizePanel", tab: t, height }),
+                  }
+            }
+            onClose={close}
+            diff={diff}
+            reveal={reveal}
+            options={header.options}
+            commands={{
+              terminal: terminal
+                ? {
+                    shown: surface === "terminal",
+                    toggle: () => {
+                      toConversation();
+                      setSurface(surface === "terminal" ? "chat" : "terminal");
+                    },
+                  }
+                : null,
+              tree: ctx.session.nativeHandle
+                ? () => {
+                    // What is picked shows in the conversation.
+                    toConversation();
+                    setSurface("chat");
+                    tree.setTreeOpen(true);
+                  }
+                : null,
+              compose,
+            }}
+          />,
+          sidebar.node,
         )}
     </CodeContext.Provider>
   );

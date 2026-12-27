@@ -24,10 +24,11 @@ export function NavBadge({
   compact,
   className,
 }: {
-  kind: "attention" | "sessions";
+  kind: "attention" | "activity" | "sessions";
   compact: boolean;
   className?: string;
 }) {
+  if (kind === "activity") return <ActivityBadge compact={compact} className={className} />;
   if (kind === "attention") return <AttentionBadge compact={compact} className={className} />;
   return <SessionsBadge compact={compact} className={className} />;
 }
@@ -74,6 +75,12 @@ export function useExternalAttentionCount(): number {
 
 function AttentionBadge({ compact, className }: { compact: boolean; className?: string }) {
   const count = useAttentionBadgeCount() + useExternalAttentionCount();
+  return <CountBadge count={count} label="need attention" solid={compact} className={className} />;
+}
+
+/** Beside the Sessions badge: only what no session row already counts. */
+function ActivityBadge({ compact, className }: { compact: boolean; className?: string }) {
+  const count = useActivityCount() + useExternalAttentionCount();
   return <CountBadge count={count} label="need attention" solid={compact} className={className} />;
 }
 

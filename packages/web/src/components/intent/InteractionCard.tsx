@@ -5,6 +5,7 @@ import {
   type ReactNode,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -43,6 +44,8 @@ export interface InteractionCardProps {
   keys?: boolean;
   /** dock mode: fold a long question to three lines, and long option descriptions to two. */
   dense?: boolean;
+  /** dock mode: the card has the whole reader, so a plan and its questions share the height. */
+  reader?: boolean;
   /** Stick the document header to the top of its scroller (false when the page scrolls). */
   sticky?: boolean;
   /** The page itself scrolls (no padded scroller): pin the header and bar flush. */
@@ -135,6 +138,7 @@ export function InteractionCard({
   mode = "card",
   keys = true,
   dense,
+  reader = false,
 }: InteractionCardProps) {
   const upsert = useSyncStore((s) => s.upsertInteraction);
   const [error, setError] = useState<unknown>(null);
@@ -241,14 +245,49 @@ export function InteractionCard({
   }
 
   const dock = mode === "dock";
+  const split = dock && !devicePrompt ? splitFormPresentation(interaction.presentation) : null;
+  const answering = pending && !alreadyAnswered && !unsupported && !devicePrompt;
+  // The form shows these between its question and its buttons, always in view.
+  const inForm = answering && split !== null;
+  const sending = busy ? (
+    <p role="status" className="shrink-0 text-sm text-muted">
+      Sending answer… waiting for the host to confirm.
+    </p>
+  ) : null;
+  const respondWith = (node: UINode, feedback?: ReactNode) => (
+    <FormDraftContext.Provider value={formDraft}>
+      <UINodeRenderer
+        key={draftKey}
+        className={split ? "min-h-0" : undefined}
+        node={node}
+        onRespond={(r) => void respond(r)}
+        busy={busy}
+        disabled={!!readOnlyReason}
+        dock={
+          dock
+            ? {
+                // Below a document the question needs its own label: the title is far above it.
+                title: split?.body ? "" : interaction.title,
+                keys: keys && interaction.kind === "question",
+                dense: dense === true,
+                fitForm: split !== null,
+                feedback,
+              }
+            : undefined
+        }
+      />
+    </FormDraftContext.Provider>
+  );
   const clampTitle = dock && dense === true && interaction.title.length > LONG_TITLE;
   return (
     <article
       id={id}
       aria-label={`Question: ${interaction.title}`}
       className={cn(
-        dock ? "flex min-w-0 flex-col gap-2" : "flex min-w-0 flex-col gap-3 border-l-2 py-1 pl-3",
-        !dock && (pending ? "border-warning" : "border-border"),
+        "flex min-w-0 flex-col",
+        dock ? "gap-2" : "gap-3 py-1",
+        inForm && "min-h-0",
+        inForm && reader && "mx-auto w-full max-w-[72ch] flex-1",
         className,
       )}
     >
@@ -256,14 +295,20 @@ export function InteractionCard({
         <>
           <h3
             className={cn(
-              "text-sm font-semibold break-words phone:text-headline",
+              "shrink-0 text-sm font-semibold break-words phone:text-headline",
               clampTitle && !titleOpen && "line-clamp-3",
+              // The last question repeats it, and a phone on its side has no line to spare.
+              inForm && reader && split?.body && "short:sr-only",
             )}
           >
             {interaction.title}
           </h3>
           {clampTitle && (
-            <TextLink size="xs" className="self-start" onClick={() => setTitleOpen((v) => !v)}>
+            <TextLink
+              size="xs"
+              className="shrink-0 self-start"
+              onClick={() => setTitleOpen((v) => !v)}
+            >
               {titleOpen ? "Show less" : "Show more"}
             </TextLink>
           )}
@@ -294,30 +339,26 @@ export function InteractionCard({
         </div>
       ) : pending && !alreadyAnswered ? (
         <>
-          {readOnlyReason && <p className="text-sm text-muted">{readOnlyReason}</p>}
+          {readOnlyReason && <p className="shrink-0 text-sm text-muted">{readOnlyReason}</p>}
           {devicePrompt ? (
             // The sign-in view is the whole answer surface, its Cancel included.
             !readOnlyReason && <DevicePromptView interaction={interaction} />
+          ) : split ? (
+            <FormWithBody
+              body={split.body}
+              reader={reader}
+              what={interaction.kind === "plan" ? "plan" : "details"}
+              form={respondWith(
+                split.form,
+                <>
+                  {sending}
+                  {failure}
+                </>,
+              )}
+            />
           ) : (
             <>
-              <FormDraftContext.Provider value={formDraft}>
-                <UINodeRenderer
-                  key={draftKey}
-                  node={interaction.presentation}
-                  onRespond={(r) => void respond(r)}
-                  busy={busy}
-                  disabled={!!readOnlyReason}
-                  dock={
-                    dock
-                      ? {
-                          title: interaction.title,
-                          keys: keys && interaction.kind === "question",
-                          dense: dense === true,
-                        }
-                      : undefined
-                  }
-                />
-              </FormDraftContext.Provider>
+              {respondWith(interaction.presentation)}
               {!readOnlyReason && !hasInteractive(interaction.presentation) && (
                 <div>
                   <Button busy={busy} onClick={() => void respond({ kind: "cancel" })}>
@@ -327,11 +368,7 @@ export function InteractionCard({
               )}
             </>
           )}
-          {busy && (
-            <p role="status" className="text-sm text-muted">
-              Sending answer… waiting for the host to confirm.
-            </p>
-          )}
+          {!inForm && sending}
         </>
       ) : alreadyAnswered ? null : interaction.resolution ? (
         <p className="text-sm text-muted">
@@ -347,9 +384,115 @@ export function InteractionCard({
         </p>
       )}
 
-      {failure}
+      {!inForm && failure}
     </article>
   );
+}
+
+/** Each of the two needs this much height to be readable beside the other. */
+const SHARE_PX = 160;
+
+/**
+ * What a request is about above the form that answers it, each scrolling on its own. In the
+ * reader they share the height, the form taking what it needs up to 60%; where there is no room
+ * for both, one shows at a time and the other keeps its place.
+ */
+function FormWithBody({
+  body,
+  form,
+  reader,
+  what,
+}: {
+  body: UINode | null;
+  form: ReactNode;
+  reader: boolean;
+  what: "plan" | "details";
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLElement>(null);
+  const bodyTop = useRef(0);
+  const [cramped, setCramped] = useState(false);
+  const [view, setView] = useState<"body" | "form">("body");
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || !reader || !body || typeof ResizeObserver === "undefined") return;
+    const measure = () => {
+      if (el.clientHeight > 0) setCramped(el.clientHeight < SHARE_PX * 2);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [reader, body]);
+  const hideBody = cramped && view === "form";
+  const hideForm = cramped && view === "body";
+  useLayoutEffect(() => {
+    if (!hideBody && bodyRef.current) bodyRef.current.scrollTop = bodyTop.current;
+  }, [hideBody]);
+  return (
+    <div
+      ref={ref}
+      className={cn("relative flex min-h-0 min-w-0 flex-col gap-2", reader && "flex-1")}
+    >
+      {body && (
+        <section
+          ref={bodyRef}
+          data-testid="request-body"
+          // A long document is scrolled by keyboard too.
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: a scroll container
+          tabIndex={0}
+          aria-label={what === "plan" ? "Plan" : "Details"}
+          onScroll={(e) => {
+            if (e.currentTarget.clientHeight > 0) bodyTop.current = e.currentTarget.scrollTop;
+          }}
+          className={cn(
+            "relative min-w-0 overflow-y-auto overscroll-contain",
+            reader ? "min-h-0 flex-1" : "max-h-[20dvh] shrink-0",
+            hideBody && "hidden",
+          )}
+        >
+          <UINodeRenderer node={body} />
+        </section>
+      )}
+      {cramped && (
+        <Button
+          size="sm"
+          variant={view === "body" ? "primary" : "secondary"}
+          // Over the form it shares the row of question numbers.
+          className={hideBody ? "absolute top-0 right-0 z-10" : "shrink-0 self-start"}
+          onClick={() => setView((v) => (v === "body" ? "form" : "body"))}
+        >
+          {view === "body" ? "Show answers" : `Show ${what}`}
+        </Button>
+      )}
+      <div
+        className={cn(
+          "min-h-0 min-w-0 flex-col",
+          hideForm ? "hidden" : "flex",
+          reader && (body && !cramped ? "max-h-[min(60%,calc(100%-160px))] shrink-0" : "flex-1"),
+          body && !cramped && "border-t border-border pt-2",
+        )}
+      >
+        {form}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * A request that ends in a form (a plan with its questions): what comes before the form, title
+ * included, and the form itself. Null when something before it answers too.
+ */
+export function splitFormPresentation(
+  node: UINode,
+): { body: UINode | null; form: Extract<UINode, { t: "form" }> } | null {
+  if (node.t === "form") return { body: null, form: node };
+  if (node.t !== "section") return null;
+  const last = node.children[node.children.length - 1];
+  if (last?.t !== "form") return null;
+  const rest = node.children.slice(0, -1);
+  if (rest.some(hasInteractive)) return null;
+  return { body: rest.length > 0 || node.title ? { ...node, children: rest } : null, form: last };
 }
 
 /** A content section that ends in a row of actions (a plan with its options), if `node` is one. */
@@ -670,11 +813,11 @@ function DocumentInteraction({
       >
         {sections.length > 0 && (
           <nav aria-label="Plan sections" className="hidden @4xl:block">
-            <ol className="sticky top-16 flex flex-col gap-0.5 border-l border-border text-sm">
+            <ol className="sticky top-16 flex flex-col gap-0.5 text-sm">
               <li>
                 <button
                   type="button"
-                  className="-ml-px block w-full truncate border-l-2 border-transparent py-1 pl-3 text-left text-muted hover:text-text"
+                  className="block w-full truncate rounded-sm px-2 py-1 text-left text-muted hover:text-text"
                   onClick={() => jump(startRef.current)}
                 >
                   Start
@@ -685,7 +828,7 @@ function DocumentInteraction({
                   <button
                     type="button"
                     aria-current={active === s.id}
-                    className="-ml-px block w-full truncate border-l-2 border-transparent py-1 pl-3 text-left text-muted hover:text-text aria-[current=true]:border-accent aria-[current=true]:text-text"
+                    className="block w-full truncate rounded-sm px-2 py-1 text-left text-muted hover:text-text aria-[current=true]:bg-surface-2 aria-[current=true]:font-medium aria-[current=true]:text-text"
                     onClick={() => {
                       pinSection(s.id);
                       jump(

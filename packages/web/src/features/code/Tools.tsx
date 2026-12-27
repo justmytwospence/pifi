@@ -9,7 +9,7 @@ import {
   SquarePlay,
   SquareTerminal,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { CountBadge } from "../../components/ui/Badge";
 import { ConfirmDialog } from "../../components/ui/Overlay";
 import { Spinner } from "../../components/ui/Spinner";
@@ -17,6 +17,7 @@ import { EmptyState } from "../../components/ui/states";
 import { TextInput } from "../../components/ui/TextArea";
 import { toast } from "../../components/ui/Toast";
 import { readDraft, replaceDraft } from "../../drafts";
+import { cn } from "../../lib/cn";
 import { errorMessage } from "../../sync/api";
 import { useContributions } from "../../sync/store";
 import { AdapterCommandDialog, type AdapterCommandRequest } from "./AdapterCommandDialog";
@@ -24,11 +25,12 @@ import { isAdapterViewStale } from "./AdapterPanel";
 import { useAdapterActionRunner } from "./adapterActions";
 import { codeApi } from "./api";
 import { CommandViewDrawer } from "./CommandViewDrawer";
-import { useCodeContext } from "./context";
+import { type InspectorTab, useCodeContext } from "./context";
 import { useDocuments, useSessionDocuments } from "./documents";
-import type { SessionContext } from "./hooks";
+import { type SessionContext, useElementHeight } from "./hooks";
 import type { InspectorTabInfo } from "./inspectorTabs";
 import { CLIENT_COMMANDS, composerBlockReason, mergeCommands, piControlsAvailable } from "./model";
+import { panelDomId } from "./PanelList";
 import { openQuickActions } from "./QuickActions";
 import type { SessionActions } from "./SessionActions";
 import { commandTools, groupTools, panelAction, type ToolEntry } from "./toolEntries";
@@ -45,27 +47,49 @@ export interface ToolCommands {
   compose: () => void;
 }
 
+/** The open views above the list, given the room they share and which of them a search lists. */
+export type RenderPanels = (list: {
+  room: number;
+  matches: (tab: InspectorTab) => boolean;
+}) => ReactNode;
+
 /**
  * Everything this session offers, in one searchable list: its views, what its extensions
  * registered and the session's own actions. An entry is here only while something backs it.
+ * In the `sidebar` a view opens in place, above the rest of the list. On a phone it opens as a
+ * page, and `visible` says whether the list itself is the page shown.
  */
 export function ToolsView({
   ctx,
   actions,
   tabs,
   visible,
+  sidebar = null,
+  asked = 0,
   commands: does,
+  children,
 }: {
   ctx: SessionContext;
   actions: SessionActions;
   tabs: InspectorTabInfo[];
   /** Commands are read from Pi only while the list shows. */
   visible: boolean;
+  sidebar?: { expanded: readonly InspectorTab[]; onToggle: (tab: InspectorTab) => void } | null;
+  /** Changes when a view is asked for: a search that hides it is over. */
+  asked?: number;
   commands: ToolCommands;
+  children?: RenderPanels;
 }) {
   const { session } = ctx;
   const { openInspector, mobile } = useCodeContext();
   const [query, setQuery] = useKeptState(session.id, "tools", "");
+  const [scroller, room] = useElementHeight<HTMLDivElement>();
+  const seen = useRef(asked);
+  useEffect(() => {
+    if (seen.current === asked) return;
+    seen.current = asked;
+    setQuery("");
+  }, [asked, setQuery]);
   const [request, setRequest] = useState<AdapterCommandRequest | null>(null);
   const [confirm, setConfirm] = useState<Panel | null>(null);
   const [shown, setShown] = useState<{ view: CommandView; generation: string | undefined } | null>(
@@ -126,7 +150,12 @@ export function ToolsView({
 
   const entries: ToolEntry[] = [
     ...tabs.map(
-      ({ id, ...tab }): ToolEntry => ({ ...tab, id: `view:${id}`, run: () => openInspector?.(id) }),
+      ({ id, ...tab }): ToolEntry => ({
+        ...tab,
+        id: `view:${id}`,
+        view: id,
+        run: () => openInspector?.(id),
+      }),
     ),
     ...(docs.docs.length > 0
       ? [
@@ -234,68 +263,108 @@ export function ToolsView({
     },
   ];
   const groups = groupTools(entries, query);
+  const listed = new Set(groups.flatMap((g) => g.entries.map((e) => e.view)));
+  // An open view heads its own section above; the list has the rest.
+  const rest = groups
+    .map((g) => ({
+      ...g,
+      entries: g.entries.filter((e) => !(e.view && sidebar?.expanded.includes(e.view))),
+    }))
+    .filter((g) => g.entries.length > 0);
 
   return (
-    <div data-testid="tools" className="flex min-w-0 flex-col gap-3">
-      <TextInput
-        type="search"
-        aria-label="Search tools"
-        data-keyboard-search
-        placeholder="Search tools and commands"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
-          const first = groups[0]?.entries.find((x) => !x.disabled);
-          if (!first || query.trim() === "") return;
-          e.preventDefault();
-          first.run();
-        }}
-      />
-      {groups.length === 0 && <EmptyState title="No matching tools" className="py-6" />}
-      {groups.map((g) => (
-        <section key={g.group} aria-label={g.group} className="min-w-0">
-          <h3 className="px-1 pb-1 text-xs font-semibold text-subtle">{g.group}</h3>
-          <ul className="flex min-w-0 flex-col divide-y divide-border">
-            {g.entries.map((e) => (
-              <li key={e.id} className="min-w-0">
-                <button
-                  type="button"
-                  data-keyboard-item
-                  data-tool={e.id}
-                  disabled={!!e.disabled || running !== null}
-                  title={e.disabled}
-                  onClick={e.run}
-                  className="tap flex min-h-11 w-full min-w-0 items-center gap-3 px-1 py-1.5 text-left hover:bg-surface-2 disabled:opacity-55"
-                >
-                  {running === e.label ? (
-                    <Spinner className="size-4 shrink-0" />
-                  ) : (
-                    <e.icon aria-hidden className="size-4 shrink-0 text-muted" />
-                  )}
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm">{e.label}</span>
-                    {(e.disabled ?? e.detail) && (
-                      <span className="block truncate text-xs text-muted">
-                        {e.disabled ?? e.detail}
+    <>
+      <div hidden={!visible} className="shrink-0 px-4 pt-3 pb-2">
+        <TextInput
+          type="search"
+          aria-label="Search tools"
+          data-keyboard-search
+          placeholder="Search tools and commands"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+            const first = groups[0]?.entries.find((x) => !x.disabled);
+            if (!first || query.trim() === "") return;
+            e.preventDefault();
+            first.run();
+          }}
+        />
+      </div>
+      <div
+        ref={scroller}
+        {...(visible ? { "data-scroll-root": true } : {})}
+        className={cn(
+          "relative flex min-h-0 min-w-0 flex-1 flex-col",
+          visible && "overflow-x-hidden overflow-y-auto overscroll-contain",
+        )}
+      >
+        {children?.({ room, matches: (t) => query.trim() === "" || listed.has(t) })}
+        <div
+          data-testid="tools"
+          hidden={!visible}
+          className={cn("min-w-0 shrink-0 flex-col gap-3 pt-2 pb-4", visible && "flex")}
+        >
+          {groups.length === 0 && <EmptyState title="No matching tools" className="py-6" />}
+          {rest.map((g) => (
+            <section key={g.group} aria-label={g.group} className="min-w-0">
+              <h3 className="px-4 pb-1 text-xs font-semibold text-subtle">{g.group}</h3>
+              <ul className="flex min-w-0 flex-col divide-y divide-border">
+                {g.entries.map((e) => (
+                  <li key={e.id} className="min-w-0">
+                    <button
+                      type="button"
+                      data-keyboard-item
+                      data-tool={e.id}
+                      disabled={!!e.disabled || running !== null}
+                      title={e.disabled}
+                      {...(sidebar && e.view
+                        ? { "aria-expanded": false, "aria-controls": panelDomId(e.view) }
+                        : {})}
+                      onClick={sidebar && e.view ? () => sidebar.onToggle(e.view!) : e.run}
+                      className={cn(
+                        "tap flex w-full min-w-0 items-center px-4 text-left outline-offset-[-2px] hover:bg-surface-2 disabled:opacity-55",
+                        sidebar ? "min-h-9 gap-2 py-1" : "min-h-11 gap-3 py-1.5",
+                      )}
+                    >
+                      {sidebar &&
+                        (e.view ? (
+                          <ChevronRight aria-hidden className="size-3.5 shrink-0 text-subtle" />
+                        ) : (
+                          <span aria-hidden className="w-3.5 shrink-0" />
+                        ))}
+                      {running === e.label ? (
+                        <Spinner className="size-4 shrink-0" />
+                      ) : (
+                        <e.icon aria-hidden className="size-4 shrink-0 text-muted" />
+                      )}
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm">{e.label}</span>
+                        {(e.disabled ?? e.detail) && (
+                          <span className="block truncate text-xs text-muted">
+                            {e.disabled ?? e.detail}
+                          </span>
+                        )}
                       </span>
-                    )}
-                  </span>
-                  {e.count !== undefined && (
-                    <CountBadge count={e.count} label={e.countLabel ?? ""} tone={e.tone} />
-                  )}
-                  <ChevronRight aria-hidden className="size-4 shrink-0 text-subtle" />
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
-      {loading && commands.length === 0 && (
-        <p role="status" className="px-1 text-xs text-muted">
-          Reading Pi&apos;s commands…
-        </p>
-      )}
+                      {e.count !== undefined && (
+                        <CountBadge count={e.count} label={e.countLabel ?? ""} tone={e.tone} />
+                      )}
+                      {!sidebar && (
+                        <ChevronRight aria-hidden className="size-4 shrink-0 text-subtle" />
+                      )}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+          {loading && commands.length === 0 && (
+            <p role="status" className="px-4 text-xs text-muted">
+              Reading Pi&apos;s commands…
+            </p>
+          )}
+        </div>
+      </div>
       <AdapterCommandDialog
         activeSessionId={session.id}
         request={request}
@@ -322,6 +391,6 @@ export function ToolsView({
         onClose={() => setShown(null)}
         onRun={(command) => void runCommand(command)}
       />
-    </div>
+    </>
   );
 }

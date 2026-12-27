@@ -24,6 +24,11 @@ export interface TextAreaProps extends TextareaHTMLAttributes<HTMLTextAreaElemen
   bare?: boolean;
 }
 
+function fitHeight(el: HTMLTextAreaElement): void {
+  el.style.height = "auto";
+  el.style.height = `${el.scrollHeight + (el.offsetHeight - el.clientHeight)}px`;
+}
+
 /** Auto-growing textarea that scrolls internally past `maxHeight`. */
 export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(function TextArea(
   { maxHeight = "33vh", minRows = 1, bare, className, value, style, ...rest },
@@ -40,11 +45,21 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(function 
   );
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure when the value changes
   useLayoutEffect(() => {
-    const el = inner.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${el.scrollHeight + (el.offsetHeight - el.clientHeight)}px`;
+    if (inner.current) fitHeight(inner.current);
   }, [value]);
+  // Shown after it was hidden (no height could be measured), or a new width wraps it differently.
+  useLayoutEffect(() => {
+    const el = inner.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    let width = el.offsetWidth;
+    const ro = new ResizeObserver(() => {
+      if (el.offsetWidth === width) return;
+      width = el.offsetWidth;
+      if (width > 0) fitHeight(el);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   return (
     <textarea
       ref={setRef}

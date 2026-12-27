@@ -4,6 +4,7 @@ import { PANE_LIMITS } from "../../prefs";
 import type { InspectorTabInfo } from "./inspectorTabs";
 import { CONVERSATION_MIN } from "./model";
 import {
+  BESIDE_MIN,
   projectWorkspace,
   type WorkspaceFocus,
   type WorkspaceGeometry,
@@ -11,7 +12,7 @@ import {
 } from "./workspace";
 
 /**
- * The one reader's frame. `beside`: next to the conversation. `drawer`: over it. `place`: a
+ * Where what is focused is shown. `beside`: next to the conversation. `drawer`: over it. `place`: a
  * document in the conversation's place, behind its tab. `page`: a phone's page over the
  * conversation. `closed`: nothing is read, the conversation has all of it.
  */
@@ -34,10 +35,23 @@ export function readerFrame(state: WorkspaceState, g: ReaderGeometry): ReaderFra
   if (g.width <= 0) return "closed";
   const document = focus.kind === "document";
   const placement = projectWorkspace(state, { ...g, collapsed: false, hasContext: true });
-  if (placement === "focused" || (document && g.inMain)) return "place";
+  // Beside an open sidebar a document takes the conversation's place, behind its tab.
+  if (placement === "focused" || (document && (g.inMain || sidebarBeside(state, g))))
+    return "place";
   if (placement === "beside") return "beside";
   if (focus.kind === "inspector" && roomForList(g)) return "beside";
   return document ? "place" : "drawer";
+}
+
+/**
+ * Whether the sidebar stands beside whatever else is shown. It steps aside for a maximized
+ * document and for the steps of a run, which take its place until they are closed.
+ */
+export function sidebarBeside(state: WorkspaceState, g: ReaderGeometry): boolean {
+  const { focus, panels } = state;
+  if (!panels.open || !roomForList(g)) return false;
+  if (focus.kind === "document") return !g.maximized;
+  return focus.kind !== "steps" || g.width < BESIDE_MIN;
 }
 
 const roomForList = (g: { breakpoint: Breakpoint; short: boolean; width: number }) =>

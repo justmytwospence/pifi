@@ -180,18 +180,18 @@ export function useElementWidth<T extends HTMLElement>() {
   return [ref, width] as const;
 }
 
-/** Height of an element, kept current with a ResizeObserver. */
-export function useElementHeight<T extends HTMLElement>() {
+/** Height of an element, kept current with a ResizeObserver; while `paused` the last one holds. */
+export function useElementHeight<T extends HTMLElement>(paused = false) {
   const ref = useRef<T>(null);
   const [height, setHeight] = useState(0);
   useLayoutEffect(() => {
     const el = ref.current;
-    if (!el) return;
+    if (!el || paused) return;
     setHeight(el.offsetHeight);
     if (typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(() => setHeight(el.offsetHeight));
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [paused]);
   return [ref, height] as const;
 }

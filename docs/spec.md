@@ -365,12 +365,12 @@ Use consistent terminology: task, run, session, workspace, host.
 
 ### Navigation
 
-Two places for work: **Sessions** and **Projects**. **More** holds the rest. The layout is fixed; there is no per-device navigation editor, and an order or bar size stored by an older version is ignored, not deleted.
+Two places for work: **Sessions** and **Projects**. The rest is listed beside them on a wide rail, and under **More** on a phone. The layout is fixed; there is no per-device navigation editor, and an order or bar size stored by an older version is ignored, not deleted.
 
-- Desktop and compact widths: a narrow rail with labeled Sessions, Projects and More. It does not expand.
-- Phone: a floating bottom bar with those three labeled destinations, shown at their roots only. A screen's main action (New session, New task, New automation) is a round accent button beside the bar, or in the navigation bar when the bar is hidden.
-- More groups **Activity & review** (Activity, Board), **Automation** (Automations, Tasks, Queue) and **Manage** (Time, Settings, Notifications). Devices, hosts, policies and diagnostics stay under Settings. Activity is the page at `/attention`.
-- [Ask PiFi](overseer.md) has no default entry: no rail item, tab, corner button, palette row or background model call. It is off unless configured. `/ask` and its settings stay addressable, and an enabled instance keeps a row on More, so it is never an invisible running service.
+- Desktop and compact widths: a narrow rail with every destination, labeled: Sessions, Projects, Activity, Board, Automations, Tasks, Queue, Time and Settings. It has no More and does not expand; in a low window it scrolls. The Activity badge counts only what no session row already counts.
+- Phone: a floating bottom bar with labeled Sessions, Projects and More, shown at their roots only. A screen's main action (New session, New task, New automation) is a round accent button beside the bar, or in the navigation bar when the bar is hidden.
+- The phone's More groups **Activity & review** (Activity, Board), **Automation** (Automations, Tasks, Queue) and **Manage** (Time, Settings, Notifications). Devices, hosts, policies and diagnostics stay under Settings. Activity is the page at `/attention`.
+- [Ask PiFi](overseer.md) has no default entry: no rail item, tab, corner button, palette row or background model call. It is off unless configured. `/ask` and its settings stay addressable, and an enabled instance keeps a row on the phone's More and in Settings, so it is never an invisible running service.
 
 Each tab keeps its place: tapping it returns to the screen it was left on. Back returns to the list actually left, with its scroll position and filter. Only Sessions and Projects are preloaded. Hide the bottom bar while composing with the keyboard; preserve access through Back and header controls.
 
@@ -400,7 +400,7 @@ Every surface serves the same five intents. The layout differs by width; the inv
 | Follow work | The conversation gets the remaining space. Host, branch, control and blocking state are always discoverable; low-frequency actions are under Tools. | One content surface, no extra global bars. | The same conversation, draft, selection, read semantics and real terminal. |
 | Inspect a result | File, diff, run detail and tool views share one secondary region beside the conversation, which stays readable. Maximize still fills the space. Back and Forward step through what was shown, apart from the browser's history and the session's. | One secondary view at a time, as a drawer, sheet or page; Back returns to its origin. Phone review and image tools stay. | No duplicate readers that act, no second transcript, no pending request hidden. |
 | Deal with an interruption | The waiting row and the notification open the session at its exact request; Activity links to the same place. | A full-height reader when the request is long. | Answered in one place, once. Never change scope, pick another request or send a draft by navigating. |
-| Manage the system | Activity, Board, Tasks, Queue, Automations, Time and Settings keep a page of their own under More. | More and native pushes. | No action becomes keyboard-only; every earlier deep link still works. |
+| Manage the system | Activity, Board, Tasks, Queue, Automations, Time and Settings keep a page of their own on the rail. | More and native pushes. | No action becomes keyboard-only; every earlier deep link still works. |
 
 Ownership: the coordinator owns sessions, tasks and attention; the web app owns only where things are shown (which view is focused, which document is open), per session and in memory, never in history entries or storage beyond the existing per-device preferences. Only the conversation in the foreground counts as viewed.
 
@@ -410,7 +410,10 @@ One canvas after the global rail: regions set apart by hairline rules (the split
 
 1. Session list: 320 pixels, resizable.
 2. Conversation: flexible.
-3. Secondary region: opened only on intent, one reader beside the conversation when both fit. There is no permanent right bar.
+3. Sidebar: opened only on intent, from Tools or Changes. It works like the session list on the left: one searchable flat list in which Files, Changes and any other view open in place, several at once, each with its own height and scrolling. It keeps what was open per session, and stays while the conversation or a document has the main area.
+4. A document or a run's steps: beside the conversation when both fit; in the conversation's place, behind its tab, while the sidebar is open.
+
+Lists here are flat at both edges: rows parted by one rule, the selected one a square tint from edge to edge. No cards, frames or colored edge stripes.
 
 Compact widths show the list and the conversation, with supporting material in a drawer. A phone is a stack: list, session, supporting page. Never split when the remaining width cannot fit. There is one composer and one transcript subscription for the foreground session. Resizing, rotating, going back or an interrupted navigation loses no text, attachment, scroll position, selection, file draft or review note.
 
@@ -485,7 +488,7 @@ Drafts are kept per request and revision, checked again by the server, locked wh
 
 ### Composer
 
-At rest: an attachment button, an expanding text field and one **Send** button. While Pi works: a visible choice between **Steer** and **Queue** that names the current action, and a separate Stop. Unsupported steering is never offered. Settings > This device > While Pi is working chooses the default: Queue (Pi reads the message when the turn ends) or Steer (delivered between tool calls). Cmd/Ctrl+Enter does the other. Queued messages are listed above the input, steering first, with Edit queue where the host supports it.
+At rest: an attachment button, an expanding text field and one **Send** button. While Pi works: one switch between **Steer** and **Queue**, which never sends by itself, the same Send button named for what it will do, and a separate Stop. With only one of the two available there is no switch. Unsupported steering is never offered. Settings > This device > While Pi is working chooses the default: Queue (Pi reads the message when the turn ends) or Steer (delivered between tool calls). Cmd/Ctrl+Enter does the other. Queued messages are listed above the input, steering first, with Edit queue where the host supports it.
 
 Desktop Enter sends; Shift+Enter adds a newline. Allow configuration. Commands, completion, dictation and Vim editing keep working.
 
@@ -537,7 +540,7 @@ On a touch screen an image opens full screen, in portrait or landscape: pinch or
 
 Composer remains above the keyboard, grows to approximately one-third of viewport height, then scrolls internally. Mobile Return inserts a newline; use an explicit Send button. Dragging the transcript down dismisses the keyboard. The attachment button offers photos and the camera.
 
-A pending request takes the composer's place with visible submit and cancel, or folds to the Respond strip. A plan or a long document opens in the full reader. The submit row stays pinned while the request scrolls. A form with several questions shows one at a time, with numbered step chips. Multi-select must not require entering comma-separated numbers when an adapter supplies structured options.
+A pending request takes the composer's place with visible submit and cancel, or folds to the Respond strip. A plan or a long document opens in the full reader. A form with several questions shows one at a time, with numbered step chips; the question scrolls by itself above its buttons, which never cover it. What the form is about (a plan) scrolls separately above it, and where there is no height for both, one button switches between them. Moving between questions sends nothing: only Submit answers, and an approval has no answer chosen in advance and no number keys. Multi-select must not require entering comma-separated numbers when an adapter supplies structured options.
 
 ### Changes
 
@@ -691,7 +694,7 @@ A board notification links directly to task detail or its pending interaction, n
 
 ### Attention
 
-The page is called **Activity** and sits under More. It is history and the work that is not a session, not a second place to answer a session.
+The page is called **Activity**, on the rail and under the phone's More. It is history and the work that is not a session, not a second place to answer a session.
 
 Grouped by Needs input, Failed, Ready for review. Each item shows project/task/session, reason, age, and direct action. A live session request is a link to the session at that exact request. A settled one shows its outcome. Dismissal and history, decisions that belong to no session, assessments, task review and automation batches are handled here.
 
@@ -774,7 +777,7 @@ A notification that ends never alerts and never reads "Seen" or "Resolved": a de
 
 Quiet hours and previews are the operating system's (Focus, notification previews), not PiFi's.
 
-More has one **Notifications** entry that states this device's real condition: Install on Home Screen, Enable notifications, Blocked in system settings, Reconnect notifications, or On. Setup explains the away delay, offers a test and shows which device is subscribed. Never ask for permission on boot. A granted subscription is checked again on return to the foreground and after recovery, without registering duplicates. A delivery the push service accepted is not proof the notification was seen.
+The phone's More has one **Notifications** entry (Settings has the same) that states this device's real condition: Install on Home Screen, Enable notifications, Blocked in system settings, Reconnect notifications, or On. Setup explains the away delay, offers a test and shows which device is subscribed. Never ask for permission on boot. A granted subscription is checked again on return to the foreground and after recovery, without registering duplicates. A delivery the push service accepted is not proof the notification was seen.
 
 ## 17. Security, pairing, and reliability
 

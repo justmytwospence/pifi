@@ -25,13 +25,13 @@ const outcomes = () =>
     .map((line) => JSON.parse(line));
 
 /** Run the fixture tool with a host that answers each dialog in turn, or without a host. */
-async function run(answers: Answer[] | null, successor = false) {
+async function run(answers: Answer[] | null, successor = false, name = "fixture_rollout") {
   let tool: any;
   const shown: any[] = [];
   const widgets: string[][] = [];
   const pi = {
-    registerTool: (t: unknown) => {
-      tool = t;
+    registerTool: (t: any) => {
+      if (t.name === name) tool = t;
     },
     events: {
       emit: (_channel: string, probe: any) => {
@@ -95,6 +95,15 @@ describe("portable e2e fixture", () => {
       expect(outcomes()).toEqual([{ id: "run", step: "decision", outcome: "cancelled" }]);
     },
   );
+
+  it("shows a plan as one form with nothing chosen, and records exactly what was sent", async () => {
+    const values = { model: "m0", action: "implement" };
+    const { shown } = await run([{ kind: "form", values }], false, "fixture_plan");
+    expect(() => validateUINode(shown[0].presentation)).not.toThrow();
+    const form = shown[0].presentation.children.at(-1);
+    expect(form.fields.find((f: any) => f.name === "action").initial).toBeUndefined();
+    expect(outcomes()).toEqual([{ id: "run", step: "plan", outcome: "implement", values }]);
+  });
 
   it("asks for the successor separately", async () => {
     await run([approve, { kind: "action", actionId: "block" }], true);

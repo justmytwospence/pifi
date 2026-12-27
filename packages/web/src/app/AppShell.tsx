@@ -1,4 +1,4 @@
-import { Ellipsis, Keyboard, Moon, Sun, TriangleAlert } from "lucide-react";
+import { Keyboard, Moon, Sun, TriangleAlert } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { Menu } from "../components/ui/Menu";
@@ -22,7 +22,7 @@ import { usePrefs } from "../prefs";
 import { syncClient } from "../sync/client";
 import { useApiMismatch, useConnectionState, useStaleSince } from "../sync/store";
 import { NavBadge } from "./NavBadge";
-import { isActive, useNavLayout } from "./navigation";
+import { isActive, type NavId, useNavLayout } from "./navigation";
 import { ShellRoutes } from "./routes";
 import { StackHost } from "./stack/StackHost";
 import { TabBar } from "./TabBar";
@@ -53,7 +53,7 @@ export function ConfigErrorBanner() {
 }
 
 /**
- * App frame. Wide: a narrow fixed rail (Sessions, Projects, More) and the page on an inset canvas.
+ * App frame. Wide: a narrow fixed rail with every destination, and the page on an inset canvas.
  * Phone: the stack navigator under the floating tab bar
  * (docs/platforms.md). In the native app: only the page; the app draws the bars.
  */
@@ -250,24 +250,15 @@ function ThemeToggle() {
 const RAIL_BUTTON =
   "tap flex h-11 w-full items-center justify-center rounded-lg text-muted hover:bg-surface-2 hover:text-text";
 
+/** Labels too long for the rail; the link keeps the full name. */
+const RAIL_SHORT: Partial<Record<NavId, string>> = { automations: "Auto" };
+
 function Rail() {
   const { pathname } = useLocation();
   const nav = useNavLayout();
   const connState = useConnectionState();
   const conn = statusInfo({ kind: "connection", value: connState });
   const ConnIcon = conn.icon;
-  // Activity has its own count inside More. Do not badge the same session twice.
-  const items = [
-    ...nav.bar,
-    {
-      id: "more",
-      to: "/more",
-      label: "More",
-      icon: Ellipsis,
-      badge: undefined,
-      match: ["/more", ...nav.more.flatMap((m) => m.match)],
-    },
-  ];
 
   return (
     <div
@@ -287,7 +278,7 @@ function Rail() {
           <img src="/icon.svg" alt="" className="size-9 shrink-0 rounded-lg" />
         </div>
         <ul className="flex flex-1 flex-col gap-1 px-1 py-2 short:gap-0.5 short:py-1">
-          {items.map((d) => {
+          {nav.all.map((d) => {
             const active = isActive(d, pathname);
             const Icon = d.icon;
             return (
@@ -296,17 +287,24 @@ function Rail() {
                   to={d.to}
                   data-keyboard-item
                   aria-current={active ? "page" : undefined}
+                  aria-label={RAIL_SHORT[d.id] && d.label}
+                  title={`${d.label}: ${d.description}`}
                   className={cn(
                     "tap relative flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-lg text-caption font-medium",
                     active
-                      ? "bg-surface text-text shadow-xs ring-1 ring-border"
+                      ? "bg-surface-2 text-text"
                       : "text-muted hover:bg-surface-2 hover:text-text",
                   )}
                 >
                   <Icon aria-hidden className="size-5 shrink-0" />
-                  <span className="max-w-full truncate">{d.label}</span>
+                  <span className="max-w-full truncate">{RAIL_SHORT[d.id] ?? d.label}</span>
                   {d.badge && (
-                    <NavBadge kind={d.badge} compact className="absolute -top-0.5 right-0" />
+                    <NavBadge
+                      // The Sessions badge already counts the sessions Activity lists.
+                      kind={d.badge === "attention" ? "activity" : d.badge}
+                      compact
+                      className="absolute -top-0.5 right-0"
+                    />
                   )}
                 </Link>
               </li>

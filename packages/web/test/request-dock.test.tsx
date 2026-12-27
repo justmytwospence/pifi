@@ -4,7 +4,12 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { answeredHere, InteractionCard, lostHere } from "../src/components/intent/InteractionCard";
+import {
+  answeredHere,
+  InteractionCard,
+  lostHere,
+  splitFormPresentation,
+} from "../src/components/intent/InteractionCard";
 import { dockDrafts, useDockStore, useRequestDock } from "../src/features/code/dockState";
 import { RequestDock } from "../src/features/code/RequestDock";
 import { TimelineRow } from "../src/features/code/TranscriptItems";
@@ -227,6 +232,116 @@ describe("request dock", () => {
     await act(async () => fail());
     expect((screen.getByRole("radio", { name: "Apple" }) as HTMLInputElement).checked).toBe(true);
     expect(apiPost).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a plan the way pi-plan-mode sends it", () => {
+  const body = `# Ship it\n\n${"Plan body sentence. ".repeat(40)}`;
+  const field = (name: string, values: string[], over = {}) => ({
+    kind: "select" as const,
+    name,
+    label: name,
+    options: values.map((v) => ({ value: v, label: v })),
+    ...over,
+  });
+  const review: UINode = {
+    t: "section",
+    children: [
+      { t: "markdown", text: "## Changes\n\n- smaller" },
+      { t: "markdown", text: body },
+      {
+        t: "form",
+        formId: "plan-approval",
+        fields: [
+          field("Model", ["big", "small"], { initial: "big" }),
+          field("Effort", ["low", "xhigh"], {
+            initial: "low",
+            showIf: { field: "Model", values: ["big"] },
+          }),
+          field("Action", ["implement", "keep"]),
+          {
+            kind: "text",
+            name: "feedback",
+            label: "What should change?",
+            showIf: { field: "Action", values: ["keep"] },
+          },
+        ],
+        submitLabel: "Submit",
+        cancelLabel: "Keep planning",
+      },
+    ],
+  };
+  // A request of its own per test: one still being sent stays locked.
+  const ready = (id: string) => {
+    put(ask(id, { kind: "plan", display: "full", presentation: review }));
+    open();
+  };
+  const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+  const pick = (name: string) => fireEvent.click(screen.getByRole("radio", { name }));
+
+  it("splits the document from its form, and only when nothing before it answers", () => {
+    const split = splitFormPresentation(review)!;
+    expect(split.form.formId).toBe("plan-approval");
+    expect(split.body).toMatchObject({
+      t: "section",
+      children: [{ t: "markdown" }, { text: body }],
+    });
+    expect(splitFormPresentation(split.form)).toEqual({ body: null, form: split.form });
+    expect(splitFormPresentation(plan)).toBeNull();
+    const two: UINode = { t: "section", children: [plan, split.form] };
+    expect(splitFormPresentation(two)).toBeNull();
+  });
+
+  it("keeps the plan and the buttons outside the question's own scroller", () => {
+    ready("int_1");
+    const viewport = screen.getByTestId("form-viewport");
+    expect(screen.getByTestId("request-body").textContent).toContain("smaller");
+    expect(viewport.contains(screen.getByRole("radio", { name: "big" }))).toBe(true);
+    expect(viewport.contains(screen.getByRole("button", { name: "Next" }))).toBe(false);
+    // The hidden inputs are positioned in their own cards: focusing one moves no pane.
+    for (const input of viewport.querySelectorAll("input"))
+      expect(input.closest("label")!.className).toMatch(/(^| )relative( |$)/);
+  });
+
+  it("sends nothing until Submit, not even going back and forward past a chosen answer", async () => {
+    vi.mocked(apiPost).mockImplementation(() => new Promise(() => {}));
+    ready("int_2");
+    press("Next");
+    pick("xhigh");
+    press("Next");
+    press("Submit");
+    expect(screen.getByRole("alert").textContent).toContain("Complete");
+    pick("implement");
+    press("Back");
+    expect(document.activeElement?.textContent).toBe("Effort");
+    const next = screen.getByRole("button", { name: "Next" });
+    fireEvent.click(next);
+    // Another button, not the same one turned into Submit under the pointer.
+    expect(next.isConnected).toBe(false);
+    expect(document.activeElement?.textContent).toBe("Action");
+    fireEvent.keyDown(document.body, { key: "2" });
+    expect(apiPost).not.toHaveBeenCalled();
+    press("Submit");
+    press("Submit");
+    expect(apiPost).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(apiPost).mock.calls[0]![1]).toEqual({
+      revision: 1,
+      response: { kind: "form", values: { Model: "big", Effort: "xhigh", Action: "implement" } },
+    });
+    expect(screen.getAllByText(/^Sending answer/)).toHaveLength(1);
+    expect((screen.getByRole("button", { name: "Back" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("adds the question an answer calls for, and stays on the one that is read", () => {
+    ready("int_3");
+    pick("small");
+    press("Next");
+    expect(screen.getByRole("radio", { name: "implement" })).toBeTruthy();
+    pick("keep");
+    expect(screen.queryByRole("button", { name: "Submit" })).toBeNull();
+    press("Next");
+    expect(screen.getByLabelText("What should change?")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Submit" })).toBeTruthy();
   });
 });
 

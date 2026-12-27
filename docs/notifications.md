@@ -4,7 +4,7 @@ A notification means a session is waiting on you. There is at most one per sessi
 
 ## Set up this device
 
-More has one **Notifications** entry that shows what is true for this device now:
+More on a phone, and Settings everywhere, has one **Notifications** entry that shows what is true for this device now:
 
 | State | Meaning, and what to do |
 |---|---|

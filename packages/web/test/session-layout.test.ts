@@ -4,12 +4,14 @@ import { describe, expect, it } from "vitest";
 import { launchRequest } from "../src/features/code/CodeLayouts";
 import { contributionViews, isBuiltinInspectorTab } from "../src/features/code/inspectorTabs";
 import type { CommandEntry } from "../src/features/code/model";
+import { panelShare } from "../src/features/code/PanelList";
 import {
   LIST_BESIDE_MIN,
   navigationKey,
   READER_STATE,
   type ReaderGeometry,
   readerFrame,
+  sidebarBeside,
 } from "../src/features/code/sessionLayout";
 import {
   commandTools,
@@ -63,6 +65,44 @@ describe("readerFrame", () => {
     expect(readerFrame(doc, g({ maximized: true }))).toBe("place");
     expect(readerFrame(doc, g({ inMain: true }))).toBe("place");
     expect(readerFrame(list, g({ inMain: true }))).toBe("beside");
+  });
+});
+
+describe("the sidebar beside the rest", () => {
+  const g = (over: Partial<ReaderGeometry> = {}): ReaderGeometry => ({
+    width: 1100,
+    breakpoint: "desktop",
+    maximized: false,
+    short: false,
+    inMain: false,
+    ...over,
+  });
+  const open = (focus: WorkspaceFocus) => ({
+    ...at(focus),
+    panels: { open: true, expanded: ["files" as const], heights: {}, asked: 1 },
+  });
+  const file: WorkspaceFocus = { kind: "document", id: "file:a" };
+
+  it("stays while the conversation or a document has the focus, which then takes the main place", () => {
+    expect(sidebarBeside(open({ kind: "primary" }), g())).toBe(true);
+    expect(sidebarBeside(open(file), g())).toBe(true);
+    expect(readerFrame(open(file), g())).toBe("place");
+    expect(sidebarBeside(at({ kind: "primary" }), g())).toBe(false);
+  });
+
+  it("steps aside for a maximized document, a run's steps and a narrow window", () => {
+    expect(sidebarBeside(open(file), g({ maximized: true }))).toBe(false);
+    expect(sidebarBeside(open({ kind: "steps", key: "w1" }), g())).toBe(false);
+    expect(sidebarBeside(open(file), g({ breakpoint: "compact" }))).toBe(false);
+    expect(sidebarBeside(open(file), g({ width: LIST_BESIDE_MIN - 1 }))).toBe(false);
+  });
+
+  it("shares its height between the open views, with some of the list below in sight", () => {
+    expect(panelShare(0, 2)).toBe(260);
+    expect(panelShare(800, 1)).toBe(800 - 160 - 42);
+    expect(panelShare(900, 2)).toBe((900 - 160) / 2 - 42);
+    expect(panelShare(800, 4)).toBe(260);
+    expect(panelShare(150, 1)).toBe(120);
   });
 });
 

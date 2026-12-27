@@ -172,7 +172,7 @@ export function normalizeNav(order: unknown, bar: unknown): { order: NavId[]; ba
 export interface NavLayout {
   /** Every advertised destination. */
   all: Destination[];
-  /** The labeled destinations of the bottom bar and the rail, before More. */
+  /** The labeled destinations of the phone's bottom bar, before More; the rail shows `all`. */
   bar: Destination[];
   /** Under More. */
   more: Destination[];

@@ -4,7 +4,7 @@ Ask PiFi is one Pi session that looks after all of your PiFi work at once. It be
 
 ## Where to find it
 
-Open `/ask` to see its conversation and `/settings/ask` to change its settings. More links to its settings when it is enabled. It is not part of the default navigation, search or session list. Search does not send a question to the model.
+Open `/ask` to see its conversation and `/settings/ask` to change its settings. Settings, and More on a phone, link to its settings when it is enabled. It is not part of the default navigation, search or session list. Search does not send a question to the model.
 
 ## What it can do
 

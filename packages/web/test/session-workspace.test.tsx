@@ -229,7 +229,7 @@ describe("one session at every width", () => {
     fireEvent.change(screen.getByLabelText("Message"), { target: { value: "half a thought" } });
     fireEvent.click(button("Changes, 2 files"));
     await screen.findByText("a.ts");
-    expect(screen.getByRole("complementary", { name: "Changes" })).toBeTruthy();
+    expect(screen.getByRole("complementary", { name: "Tools" })).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
 
     resize("compact", 700);
@@ -239,21 +239,71 @@ describe("one session at every width", () => {
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Changes");
     expect(conversationShown()).toBe(false);
     resize("desktop", 1100);
-    expect(screen.getByRole("complementary", { name: "Changes" })).toBeTruthy();
+    expect(
+      within(screen.getByRole("complementary", { name: "Tools" })).getByText("a.ts"),
+    ).toBeTruthy();
 
     expect((screen.getByLabelText("Message") as HTMLTextAreaElement).value).toBe("half a thought");
     expect(composers.mounted).toBe(1);
     expect(screen.getAllByTestId("transcript")).toHaveLength(1);
   });
 
-  it("reads a diff in the list's place and returns to the list it was opened from", async () => {
+  it("opens Files and Changes together, in one order, and closes only the one pressed", async () => {
+    show();
+    fireEvent.click(button("Tools"));
+    const tools = () => screen.getByRole("complementary", { name: "Tools" });
+    const panels = () =>
+      [...tools().querySelectorAll<HTMLElement>("[data-panel]")]
+        .filter((p) => !p.hidden)
+        .map((p) => p.dataset.panel);
+    fireEvent.click(await within(tools()).findByRole("button", { name: /^Files/ }));
+    fireEvent.click(within(tools()).getByRole("button", { name: /^Changes/ }));
+    expect(panels()).toEqual(["changes", "files"]);
+    const files = within(tools()).getByRole("button", { name: /^Files/ });
+    expect(files.getAttribute("aria-expanded")).toBe("true");
+    expect(await screen.findByRole("treeitem")).toBeTruthy();
+    // A search leaves out what it does not find, and asking for a view ends it.
+    fireEvent.change(within(tools()).getByRole("searchbox", { name: "Search tools" }), {
+      target: { value: "commits" },
+    });
+    expect(panels()).toEqual([]);
+    fireEvent.click(button("Changes, 2 files"));
+    expect(panels()).toEqual(["changes", "files"]);
+    fireEvent.click(within(tools()).getByRole("button", { name: /^Changes/ }));
+    expect(panels()).toEqual(["files"]);
+    expect(conversationShown()).toBe(true);
+    // Closed and opened again: as it was left.
+    fireEvent.click(button("Close sidebar"));
+    expect(screen.queryByRole("complementary")).toBeNull();
+    fireEvent.click(button("Tools"));
+    expect(panels()).toEqual(["files"]);
+  });
+
+  it("keeps the sidebar beside a file that is read, the chat one tab away", async () => {
+    show();
+    fireEvent.click(button("Tools"));
+    fireEvent.click(await screen.findByRole("button", { name: /^Files/ }));
+    fireEvent.click(await screen.findByRole("treeitem"));
+    await screen.findByTestId("document-view");
+    expect(screen.getByRole("treeitem")).toBeTruthy();
+    expect(conversationShown()).toBe(false);
+    // Another view opens without putting the file away.
+    fireEvent.click(button("Changes, 2 files"));
+    expect(screen.getByRole("tab", { name: /a\.ts/ }).getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(screen.getByRole("tab", { name: "Chat" }));
+    expect(conversationShown()).toBe(true);
+    expect(screen.getByRole("treeitem")).toBeTruthy();
+  });
+
+  it("reads a diff beside the list and returns to the conversation", async () => {
     show();
     fireEvent.click(button("Changes, 2 files"));
     fireEvent.click((await screen.findByText("a.ts")).closest("button")!);
     expect(screen.getByRole("tab", { name: /a\.ts/ }).getAttribute("aria-selected")).toBe("true");
     fireEvent.click(button(/^Close a\.ts/));
-    expect(screen.getByRole("complementary", { name: "Changes" })).toBeTruthy();
-    fireEvent.click(button("Close Changes"));
+    expect(screen.getByRole("complementary", { name: "Tools" })).toBeTruthy();
+    fireEvent.click(button("Close sidebar"));
+    expect(screen.queryByRole("complementary")).toBeNull();
     expect(reader()).toBeNull();
   });
 
@@ -373,15 +423,14 @@ describe("Tools", () => {
     expect(within(list).getByRole("region", { name: "Project" }).textContent).toContain("Changes");
     expect(within(list).queryByRole("button", { name: /^PR/ })).toBeNull();
     expect(within(list).queryByRole("button", { name: /^MCP/ })).toBeNull();
-    fireEvent.change(within(list).getByRole("searchbox"), {
-      target: { value: "working directory" },
-    });
+    const search = screen.getByRole("searchbox", { name: "Search tools" });
+    fireEvent.change(search, { target: { value: "working directory" } });
     expect(
       within(list)
         .getAllByRole("button")
         .map((b) => b.textContent),
     ).toEqual(["Details"]);
-    fireEvent.change(within(list).getByRole("searchbox"), { target: { value: "hand" } });
+    fireEvent.change(search, { target: { value: "hand" } });
     fireEvent.click(within(list).getByRole("button", { name: /\/handoff/ }));
     await waitFor(() =>
       expect(api.prompt).toHaveBeenCalledWith(id, { text: "/handoff", mode: "prompt" }),

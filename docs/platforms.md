@@ -8,7 +8,7 @@ The primary phone target is the installed web app (PWA) with Web Push. The iOS a
 
 | Surface | What it is | `data-platform` | `data-shell` | Layout |
 |---|---|---|---|---|
-| Desktop web | A browser on a computer | `web` | `browser` | A narrow Sessions / Projects / More rail and panes at 768 px and wider |
+| Desktop web | A browser on a computer | `web` | `browser` | A narrow rail with every destination, and panes at 768 px and wider |
 | Mobile web | A browser tab on a phone | `web` | `browser` | The phone layout, under 768 px |
 | PWA | The web app installed to the Home Screen; the primary phone surface | `web` | `pwa` | The same as the browser at that width; push notifications, and on iOS the edge swipe back |
 | iOS app | A native SwiftUI app (`ios/`) that hosts the web app | `ios` | `native` | The app's own tab bar, navigation and lists; web pages under its bars |
@@ -50,7 +50,7 @@ What each surface gets:
 
 ## The workspace across surfaces
 
-Every surface presents the same workspace ([the contract](spec.md#the-workspace-contract)): one canvas set apart from the rail by a hairline on wide layouts, a conversation whose reading column follows its own width (a container query on `.pifi-conversation`, never the window's), and one secondary region for what you inspect, opened on intent from Changes or Tools. Wide places it beside the conversation when both fit; compact and phone show one at a time; the iOS app keeps its native stacks and shows the same pages under its bars. The layout decision is `projectWorkspace` (`features/code/workspace.ts`), a pure function of measured width, breakpoint, short viewport and maximize, so geometry never changes a stored preference.
+Every surface presents the same workspace ([the contract](spec.md#the-workspace-contract)): one canvas set apart from the rail by a hairline on wide layouts, a conversation whose reading column follows its own width (a container query on `.pifi-conversation`, never the window's), and a sidebar for what you inspect, opened on intent from Changes or Tools. In it any number of views are open at once (`PanelList`); wide places it beside the conversation or an open document, compact shows it as a drawer, and a phone shows one view at a time as a page; the iOS app keeps its native stacks and shows the same pages under its bars. The layout decision is `projectWorkspace` (`features/code/workspace.ts`), a pure function of measured width, breakpoint, short viewport and maximize, so geometry never changes a stored preference.
 
 ## Shared primitives
 
@@ -66,7 +66,7 @@ Components in `packages/web/src/components/ui` adapt to the width themselves, so
 
 Lists are quiet and flat at every width: rows parted by rules and whitespace, not tiles inside cards, one selected tint, and text with an icon for urgency. The Sessions list groups its rows under Needs you, Working and Recent. The composer at rest is an attach button, the text field and Send; while Pi works it adds the Steer or Queue choice and Stop.
 
-The bottom bar has exactly Sessions, Projects and More, and shows only at those roots. The wide rail has the same three, labeled. More groups Activity & review, Automation and Manage. There is no per-device navigation order.
+The bottom bar has exactly Sessions, Projects and More, and shows only at those roots. The wide rail lists every destination, labeled, and has no More. On a phone More groups Activity & review, Automation and Manage. There is no per-device navigation order.
 
 `Screen` is the one declaration of a page's title, subtitle, back, actions, primary action, search, subheader and bottom bar. In the iOS app it draws no bars and instead tells the app what it declares ([screens](#web-screens-and-their-bars)). Overlays in the app are the same as on a phone; they report when one is open so the app keeps its own bars inert.
 

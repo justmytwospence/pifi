@@ -240,11 +240,13 @@ function Page() {
         openDocument: (ref) => useDocuments.getState().open("ses_1", ref),
       }}
     >
+      <div hidden={workspace.state.focus.kind === "document"}>
+        <FilesTab ctx={ctx} diff={diff} />
+      </div>
       <SessionReader
         ctx={ctx}
         frame="page"
         focus={workspace.state.focus}
-        title="Files"
         surface="chat"
         diff={diff}
         history={{
@@ -253,11 +255,8 @@ function Page() {
           onBack: workspace.back,
           onForward: workspace.forward,
         }}
-        onClose={() => {}}
         setStepsTarget={() => {}}
-      >
-        <FilesTab ctx={ctx} diff={diff} />
-      </SessionReader>
+      />
     </CodeContext.Provider>
   );
 }

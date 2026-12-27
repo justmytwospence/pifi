@@ -228,7 +228,7 @@ function GroupRow({
         onClick={() => onSelect?.(group)}
         className={cn(
           "flex w-full min-w-0 items-start gap-2.5 rounded-md px-2 py-1.5 text-left outline-offset-[-2px] hover:bg-surface-2",
-          selected && "bg-accent-soft shadow-[inset_3px_0_0_var(--color-accent)]",
+          selected && "bg-accent-soft font-medium",
         )}
       >
         <span
@@ -458,7 +458,7 @@ export function BatchOverview({
             onClick={onSelectOverview}
             className={cn(
               "mb-2 flex w-full min-w-0 flex-col gap-0.5 rounded-md px-2 py-1.5 text-left outline-offset-[-2px] hover:bg-surface-2",
-              overviewSelected && "bg-accent-soft shadow-[inset_3px_0_0_var(--color-accent)]",
+              overviewSelected && "bg-accent-soft",
             )}
           >
             <span className="flex min-w-0 items-center gap-2 text-sm leading-5 font-medium">

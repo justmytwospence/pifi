@@ -255,7 +255,7 @@ describe("searches over a new mount", () => {
             ctx={{ ...ctx, session: { ...own, id: sessionId } } as SessionContext}
             actions={{ openInfo: () => {} } as unknown as SessionActions}
             tabs={[]}
-            visible={false}
+            visible
             commands={{ terminal: null, tree: null, compose: () => {} }}
           />
         </CodeContext.Provider>
