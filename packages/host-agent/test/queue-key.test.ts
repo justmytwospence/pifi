@@ -101,6 +101,7 @@ describe("read-only and checkout lanes", () => {
         tool: { name: "bash", args: { command: "pwd" } },
       },
       { type: "session.adapters", sessionId: "ses_1" },
+      { type: "session.devicePrompt", sessionId: "ses_1", interactionId: "int_1", revision: 1 },
       { type: "session.importable" },
       { type: "session.readNative", sessionFile: "/x.jsonl" },
       { type: "checkout.inspect", path: "/r" },
