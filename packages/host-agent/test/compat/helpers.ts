@@ -140,6 +140,9 @@ export function compatSkipReason(): string | null {
         : null);
   if (required) {
     if (reason) throw new Error(`Required plugin compatibility: ${reason}`);
+    if (!portableSuite()) throw new Error("Required plugin compatibility: missing typed dialogs");
+    if (!terminalSupport().ok)
+      throw new Error("Required plugin compatibility: missing PTY support");
     requirePi();
   }
   return reason;
