@@ -379,15 +379,22 @@ describe("Desk session and wakes", () => {
     });
   };
 
-  it("is on by default, on the only host, without anything picked", async () => {
+  it("requires opt-in, preserves the automatic host and retains history when disabled", async () => {
     const state = (await t.admin("GET", "/api/overseer")).body;
     expect(state).toMatchObject({
-      settings: { enabled: true, hostId: null },
+      settings: { enabled: false, hostId: null },
       defaultHostId: hostId,
-      unavailableReason: null,
+      unavailableReason: "Ask PiFi is off.",
     });
+    const refused = await t.admin("POST", "/api/overseer/session");
+    expect(refused.body.error.code).toBe("unsupported_capability");
+    expect(host.commands.some((c) => c.command.type === "session.start")).toBe(false);
+    await enable({ hostId: null });
     const res = await t.admin("POST", "/api/overseer/session");
     expect(t.c.store.sessions.require(res.body.sessionId).hostId).toBe(hostId);
+    const disabled = await enable({ enabled: false });
+    expect(disabled.body.settings.enabled).toBe(false);
+    expect(disabled.body.chapters).toHaveLength(1);
   });
 
   it("defaults to the host on the coordinator's machine among several, and lets Settings override it", async () => {

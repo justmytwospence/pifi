@@ -4,9 +4,7 @@ Ask PiFi is one Pi session that looks after all of your PiFi work at once. It be
 
 ## Where to find it
 
-- **Ask** in the navigation rail on a computer, and in the tab bar on a phone (or under More, when your tab bar holds other pages), on every page: the page is `/ask`, with the conversation in the middle and what it is watching on the right (what is in play, what waits on you, what it listens for, your standing instructions, the host and what it cost today).
-- **The palette:** start a query with `?` (alone, it suggests questions for the page) and the answer shows in the palette, with this page's session or task as context. `Cmd+Enter` continues in the Ask page ([keyboard shortcuts](keyboard-shortcuts.md)).
-- **Branch overlaps:** it sees which branches change the same files ([the Board](board.md#branches-that-change-the-same-files)), so a morning digest can say "merge one before the other moves on".
+Open `/ask` to see its conversation and `/settings/ask` to change its settings. More links to its settings when it is enabled. It is not part of the default navigation, search or session list. Search does not send a question to the model.
 
 ## What it can do
 
@@ -47,6 +45,6 @@ It keeps one session and lets Pi compact it. A new conversation starts when the 
 
 ## Settings
 
-Ask PiFi is on by default. It runs on the host on the coordinator's own machine, which PiFi recognizes by itself (both report the machine's boot ID), or, failing that, on the only host there is. Pick another in Settings › Ask PiFi. A coordinator in Docker Desktop on a Mac runs in a virtual machine, so there it uses the only host, or the one you pick.
+Ask PiFi is off by default. A saved choice or explicit configuration takes precedence. The existing `/ask` and `/settings/ask` links remain available. Turning it off does not erase prior conversations. It runs on the host on the coordinator's own machine, which PiFi recognizes by itself (both report the machine's boot ID), or, failing that, on the only host there is. Pick another in Settings › Ask PiFi. A coordinator in Docker Desktop on a Mac runs in a virtual machine, so there it uses the only host, or the one you pick.
 
 Settings › Ask PiFi: on or off, the host it runs on (the default, or one you pick) (the host's PiFi must support `overseer.v1`), the Pi profile, standing instructions (up to 4,000 characters, in its system prompt, never shown in the conversation), the digest time and time zone, the wait threshold and which events wake it. `GET /api/overseer` and `PUT /api/settings/overseer` are the API.

@@ -39,7 +39,7 @@ interface Chapter {
 }
 
 export const DEFAULT_OVERSEER_SETTINGS: OverseerSettings = {
-  enabled: true,
+  enabled: false,
   hostId: null,
   profileId: null,
   instructions: "",
