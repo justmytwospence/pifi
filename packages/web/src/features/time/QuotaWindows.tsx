@@ -130,12 +130,13 @@ export function QuotaWindows({ className }: { className?: string }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   // Counted from when the answer came, on the coordinator's clock: this one may differ.
-  const [now, setNow] = useState(() => Date.now());
+  const [clock, setClock] = useState<{ forecast: QuotaForecast; elapsed: number } | null>(null);
+  // Render the new forecast against its own clock even before the effect runs.
+  const now = data ? data.generatedAt + (clock?.forecast === data ? clock.elapsed : 0) : 0;
   useEffect(() => {
     if (!data) return;
     const at = Date.now();
-    const update = () => setNow(data.generatedAt + (Date.now() - at));
-    update();
+    const update = () => setClock({ forecast: data, elapsed: Date.now() - at });
     const t = setInterval(update, MINUTE / 2);
     return () => clearInterval(t);
   }, [data]);
