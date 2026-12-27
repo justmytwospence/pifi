@@ -1,24 +1,19 @@
 import { iconBadgeCount, noticeCounts } from "@pifi/protocol";
 import { useEffect, useMemo, useRef } from "react";
-import { toast } from "../components/ui/Toast";
-import { inApp, viewingSession } from "../presence";
 import { refreshPushSubscription, setAppBadge } from "../push";
 import { useWaitingNotices } from "../sync/notices";
 import { useSyncStore } from "../sync/store";
 
 /**
- * What is waiting on you, from the app: the count of sessions that need a look (`iconBadgeCount`)
- * on the installed app's icon,
- * and a quiet toast when something new needs you while you are in the app. The coordinator sends
- * no notification to a device whose app is focused, so this toast is the only alert there; it
- * skips the session already on screen. The icon is written only from live state (never the offline
+ * The Sessions list and badges announce new waits without covering active controls with a toast.
+ * The icon is written only from live state (never the offline
  * cache), and again whenever the app returns or the service worker has written it, so a number
  * set while the app slept cannot outlive the next look at it.
  *
  * The same two moments (back in the foreground, connection recovered) re-register a granted push
  * subscription.
  */
-export function useAppBadge(open: (url: string) => void): void {
+export function useAppBadge(): void {
   const list = useWaitingNotices();
   const synced = useSyncStore((s) => s.synced);
   const live = useSyncStore((s) => s.connection.state === "live");
@@ -56,19 +51,4 @@ export function useAppBadge(open: (url: string) => void): void {
     document.addEventListener("visibilitychange", revalidate);
     return () => document.removeEventListener("visibilitychange", revalidate);
   }, []);
-
-  const known = useRef<Set<string> | null>(null);
-  useEffect(() => {
-    if (!synced) return;
-    const ids = new Set(list.map((n) => n.id));
-    const before = known.current;
-    known.current = ids;
-    // The first synced state is what was already waiting: nothing to announce.
-    if (!before || !inApp()) return;
-    for (const n of list) {
-      if (before.has(n.id) || (n.sessionId && n.sessionId === viewingSession())) continue;
-      if (n.kind === "cache_expiring") continue;
-      toast.info(`${n.title}: ${n.body}`, { label: "Open", onClick: () => open(n.url) });
-    }
-  }, [list, synced, open]);
 }

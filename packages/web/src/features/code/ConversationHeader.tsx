@@ -464,8 +464,8 @@ export function ConversationHeader({
             icon={<FileDiff className="size-4" />}
             onClick={onChanges}
           >
-            Changes
-            {changed > 0 && <span className="text-muted tabular-nums">{changed}</span>}
+            <span className="short:sr-only">Changes</span>
+            {changed > 0 && <span className="text-muted tabular-nums short:hidden">{changed}</span>}
           </Button>
         )}
         <Button
@@ -474,7 +474,7 @@ export function ConversationHeader({
           icon={<LayoutGrid className="size-4" />}
           onClick={onTools}
         >
-          Tools
+          <span className="short:sr-only">Tools</span>
         </Button>
         <Menu
           label="Session menu"

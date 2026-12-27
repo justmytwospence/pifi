@@ -1,5 +1,5 @@
 import { Ellipsis, Keyboard, Moon, Sun, TriangleAlert } from "lucide-react";
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { Menu } from "../components/ui/Menu";
 import { Spinner } from "../components/ui/Spinner";
@@ -60,9 +60,7 @@ export function ConfigErrorBanner() {
 export function AppShell() {
   const bp = useBreakpoint();
   useKeymapRuntime();
-  const navigate = useNavigate();
-  const openNotice = useCallback((url: string) => navigate(url), [navigate]);
-  useAppBadge(openNotice);
+  useAppBadge();
   if (shell() === "native") return <EmbedShell />;
   return bp === "mobile" ? <PhoneShell /> : <WideShell />;
 }
