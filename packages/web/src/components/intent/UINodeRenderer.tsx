@@ -13,6 +13,7 @@ import {
 import { useId, useState } from "react";
 import { cn } from "../../lib/cn";
 import { Button } from "../ui/Button";
+import { HorizontalOverflow } from "../ui/HorizontalOverflow";
 import { PropRow } from "../ui/PropertyGrid";
 import { Spinner } from "../ui/Spinner";
 import { TabPanel, Tabs } from "../ui/Tabs";
@@ -96,8 +97,8 @@ export function NodeView({ node }: { node: UINode }) {
       return <ListView node={node} />;
     case "table":
       return (
-        <div className="max-w-full overflow-x-auto overscroll-x-contain rounded-md border border-border">
-          <table className="w-full border-collapse text-sm">
+        <HorizontalOverflow label="Table" className="overflow-clip rounded-md border border-border">
+          <table className="w-full border-collapse text-sm [&_td]:min-w-20 [&_th]:min-w-20">
             <thead className="bg-surface-2">
               <tr>
                 {node.columns.map((c, i) => (
@@ -126,7 +127,7 @@ export function NodeView({ node }: { node: UINode }) {
               ))}
             </tbody>
           </table>
-        </div>
+        </HorizontalOverflow>
       );
     case "section":
       return <SectionView node={node} />;

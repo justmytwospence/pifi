@@ -3,6 +3,7 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import { Link } from "react-router";
 import remarkGfm from "remark-gfm";
 import { cn } from "../../lib/cn";
+import { HorizontalOverflow } from "../ui/HorizontalOverflow";
 import { CodeBlock } from "./CodeBlock";
 import { EntityLinkContext } from "./entityLinks";
 
@@ -10,18 +11,19 @@ const components: Components = {
   pre: ({ children }) => <>{children}</>,
   code: ({ className, children }) => {
     const text = String(children ?? "");
-    const lang = /language-([\w-]+)/.exec(className ?? "")?.[1];
+    const lang = /language-(\S+)/.exec(className ?? "")?.[1];
     // Fenced blocks have a language class or contain newlines; inline code stays inline.
     if (lang || text.includes("\n"))
       return <CodeBlock text={text.replace(/\n$/, "")} lang={lang} />;
     return <code>{children}</code>;
   },
   table: ({ children }) => (
-    <div className="max-w-full overflow-x-auto overscroll-x-contain">
-      <table className="w-max min-w-full border-collapse text-sm [&_td]:min-w-28 [&_td]:align-top [&_th]:min-w-28 [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:bg-surface-2 [&_th]:px-2 [&_th]:py-1 [&_th]:text-left">
+    // The column's width: prose cells wrap, and only a table that cannot fit scrolls.
+    <HorizontalOverflow label="Table">
+      <table className="w-full border-collapse text-sm [overflow-wrap:break-word] [&_td]:min-w-20 [&_td]:align-top [&_th]:min-w-20 [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:bg-surface-2 [&_th]:px-2 [&_th]:py-1 [&_th]:text-left">
         {children}
       </table>
-    </div>
+    </HorizontalOverflow>
   ),
   a: ({ href, children }) => <MarkdownLink href={href}>{children}</MarkdownLink>,
   img: ({ alt }) => <span className="text-muted">[image{alt ? `: ${alt}` : ""}]</span>,

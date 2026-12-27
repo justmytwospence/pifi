@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useReducer } from "react";
 import { createHighlighterCore, type HighlighterCore } from "shiki/core";
 import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
 import { useSchemeTheme } from "../app/theme";
@@ -98,6 +98,7 @@ const ALIASES: Record<string, string> = {
   c: "c",
   h: "c",
   cpp: "cpp",
+  "c++": "cpp",
   cc: "cpp",
   cxx: "cpp",
   hpp: "cpp",
@@ -173,33 +174,143 @@ function getHighlighter(): Promise<HighlighterCore> {
   return highlighter;
 }
 
-const cache = new Map<string, Token[][]>();
+/** Consecutive lines in one language; `prefix` is what stands before each line's source. */
+export interface Segment {
+  lang: string | null;
+  lines: string[];
+  prefix?: string[];
+}
 
-async function tokenize(
+/** How a block is read: source in its language, a shell command, or what a tool printed. */
+export type CodeKind = "source" | "command" | "output";
+
+const HEREDOC = /(?<!<)<<(-?)[ \t]*(["']?)([A-Za-z_]\w*)\2/g;
+const INTERPRETER = /(?:^|[\s;&|(])(?:[^\s;&|(]*\/)?(python(?:3(?:\.\d+)?)?|node)(?=\s)[^;&|]*$/;
+
+/** A shell command with the Python and JavaScript it feeds to an interpreter as heredocs. */
+export function commandSegments(text: string): Segment[] {
+  const lines = text.split("\n");
+  const out: Segment[] = [];
+  const add = (lang: string, line: string) => {
+    const last = out[out.length - 1];
+    if (last?.lang === lang) last.lines.push(line);
+    else out.push({ lang, lines: [line] });
+  };
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    add("shellscript", line);
+    for (const m of line.matchAll(HEREDOC)) {
+      const ends = (l: string) => (m[1] ? l.replace(/^\t+/, "") : l) === m[3];
+      let end = i + 1;
+      while (end < lines.length && !ends(lines[end]!)) end++;
+      if (end >= lines.length) break; // Still being written, or not a heredoc: all of it is shell.
+      const by = INTERPRETER.exec(line.slice(0, m.index))?.[1];
+      const lang = by ? (by === "node" ? "javascript" : "python") : "shellscript";
+      for (let j = i + 1; j < end; j++) add(lang, lines[j]!);
+      add("shellscript", lines[end]!);
+      i = end;
+    }
+  }
+  return out;
+}
+
+/** `path.ext:12:source` (ripgrep, grep -n), with an optional column. */
+const MATCH = /^((?:[\w.@~+-]*\/)*[\w.@+-]+\.\w+:(\d+):(?:\d+:)?)(.*)$/;
+const DIAGNOSTIC = /^\s*(?:fatal |internal )?(?:error|warning|note|info)\b/i;
+
+/** What a tool printed: a whole JSON document, or search results in each file's language. */
+export function outputSegments(text: string): Segment[] | null {
+  const trimmed = text.trim();
+  if (/^[{[]/.test(trimmed)) {
+    try {
+      JSON.parse(trimmed);
+      return [{ lang: "json", lines: text.split("\n") }];
+    } catch {
+      // Not a whole document.
+    }
+  }
+  const lines = text.split("\n");
+  const out: Segment[] = [];
+  let matched = 0;
+  let filled = 0;
+  let at = Number.NaN;
+  let file = "";
+  for (const line of lines) {
+    if (line.trim() && line !== "--") filled++;
+    const m = MATCH.exec(line);
+    const path = m ? m[1]!.slice(0, m[1]!.indexOf(":")) : "";
+    const lang = m && !DIAGNOSTIC.test(m[3]!) ? langFor(path) : null;
+    const last = out[out.length - 1];
+    if (!m || !lang) {
+      if (last?.lang === null) last.lines.push(line);
+      else out.push({ lang: null, lines: [line] });
+      continue;
+    }
+    matched++;
+    const n = Number(m[2]);
+    // Only neighbouring lines share their syntax: a comment opened in one match ends with it.
+    if (last?.lang === lang && file === path && n === at + 1) {
+      last.lines.push(m[3]!);
+      last.prefix!.push(m[1]!);
+    } else out.push({ lang, lines: [m[3]!], prefix: [m[1]!] });
+    file = path;
+    at = n;
+  }
+  // A log that mentions a file here and there is still a log.
+  return matched > 0 && matched * 2 >= filled ? out : null;
+}
+
+function segmentsOf(text: string, lang: string | null, kind: CodeKind): Segment[] | null {
+  // The size gate comes first: nothing large is even looked at.
+  if (!shouldHighlight(text, "json")) return null;
+  if (kind === "command") return commandSegments(text);
+  if (lang) return shouldHighlight(text, lang) ? [{ lang, lines: text.split("\n") }] : null;
+  return kind === "output" ? outputSegments(text) : null;
+}
+
+const cache = new Map<string, Token[][]>();
+const readyLangs = new Set<string>();
+const readyThemes = new Set<string>();
+let ready: HighlighterCore | null = null;
+
+async function load(langs: string[], themes: ShikiThemeId[]): Promise<void> {
+  const hl = await getHighlighter();
+  ready = hl;
+  await Promise.all([
+    ...langs.map((lang) => {
+      let p = loaded.get(lang);
+      if (!p) {
+        p = LANG_LOADERS[lang]!()
+          .then((m) => hl.loadLanguage(m as never))
+          .then(() => void readyLangs.add(lang));
+        loaded.set(lang, p);
+      }
+      return p;
+    }),
+    ...themes.map((id) => {
+      let p = loadedThemes.get(id);
+      if (!p) {
+        p = hl.loadTheme(SHIKI_THEME_LOADERS[id] as never).then(() => void readyThemes.add(id));
+        loadedThemes.set(id, p);
+      }
+      return p;
+    }),
+  ]);
+}
+
+/** The tokens now, or null while a grammar or theme is still loading. */
+function tokenize(
   text: string,
   lang: string,
   light: ShikiThemeId,
   dark: ShikiThemeId,
-): Promise<Token[][]> {
+): Token[][] | null {
+  if (!ready || !readyLangs.has(lang) || !readyThemes.has(light) || !readyThemes.has(dark))
+    return null;
   const key = `${lang}\0${light}\0${dark}\0${text}`;
   const hit = cache.get(key);
   if (hit) return hit;
-  const hl = await getHighlighter();
-  let ready = loaded.get(lang);
-  if (!ready) {
-    ready = LANG_LOADERS[lang]!().then((m) => hl.loadLanguage(m as never));
-    loaded.set(lang, ready);
-  }
-  await ready;
-  for (const id of [light, dark]) {
-    let t = loadedThemes.get(id);
-    if (!t) {
-      t = hl.loadTheme(SHIKI_THEME_LOADERS[id] as never);
-      loadedThemes.set(id, t);
-    }
-    await t;
-  }
-  const { tokens } = hl.codeToTokens(text, {
+  const { tokens } = ready.codeToTokens(text, {
     lang,
     themes: { light, dark },
     defaultColor: false,
@@ -211,29 +322,77 @@ async function tokenize(
     })),
   );
   cache.set(key, out);
-  if (cache.size > 50) cache.delete(cache.keys().next().value as string);
+  if (cache.size > 200) cache.delete(cache.keys().next().value as string);
   return out;
 }
 
-/** Highlighted tokens per line, or null while loading, when unsupported or too large. */
-export function useHighlight(text: string, lang: string | null): Token[][] | null {
-  const ok = shouldHighlight(text, lang);
+function tokenizeSegments(
+  segments: Segment[],
+  light: ShikiThemeId,
+  dark: ShikiThemeId,
+): Token[][] | null {
+  const out: Token[][] = [];
+  for (const s of segments) {
+    const lines = s.lang
+      ? tokenize(s.lines.join("\n"), s.lang, light, dark)
+      : s.lines.map((content) => [{ content }]);
+    if (!lines) return null;
+    // Shiki drops nothing, but every line of the text keeps its place whatever it returns.
+    s.lines.forEach((source, i) => {
+      const line: Token[] = lines[i] ?? [{ content: source }];
+      const prefix = s.prefix?.[i];
+      out.push(prefix ? [{ content: prefix }, ...line] : line);
+    });
+  }
+  return out;
+}
+
+/** For tests and anything outside React: load what `text` needs, then its tokens. */
+export async function highlight(
+  text: string,
+  lang: string | null,
+  kind: CodeKind = "source",
+  light: ShikiThemeId = "github-light",
+  dark: ShikiThemeId = "github-dark",
+): Promise<Token[][] | null> {
+  const segments = segmentsOf(text, lang, kind);
+  if (!segments) return null;
+  await load(langsOf(segments), [light, dark]);
+  return tokenizeSegments(segments, light, dark);
+}
+
+const langsOf = (segments: Segment[]) =>
+  [...new Set(segments.map((s) => s.lang))].filter((l): l is string => l !== null);
+
+/**
+ * Highlighted tokens per line, or null while loading, when unsupported or too large. Always the
+ * tokens of this `text`: a changing block never shows what it said before.
+ */
+export function useHighlight(
+  text: string,
+  lang: string | null,
+  kind: CodeKind = "source",
+): Token[][] | null {
   const light = useSchemeTheme("light").shiki;
   const dark = useSchemeTheme("dark").shiki;
-  const [tokens, setTokens] = useState<Token[][] | null>(null);
+  const [arrived, bump] = useReducer((n: number) => n + 1, 0);
+  const segments = useMemo(() => segmentsOf(text, lang, kind), [text, lang, kind]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: again once a grammar has arrived
+  const tokens = useMemo(
+    () => (segments ? tokenizeSegments(segments, light, dark) : null),
+    [segments, light, dark, arrived],
+  );
+  const missing = segments && !tokens ? langsOf(segments).join(",") : null;
   useEffect(() => {
-    if (!ok || !lang) {
-      setTokens(null);
-      return;
-    }
+    if (missing === null) return;
     let live = true;
-    tokenize(text, lang, light, dark).then(
-      (t) => live && setTokens(t),
-      () => live && setTokens(null),
+    load(missing.split(",").filter(Boolean), [light, dark]).then(
+      () => live && bump(),
+      () => {}, // Offline before the chunk came: plain text.
     );
     return () => {
       live = false;
     };
-  }, [ok, text, lang, light, dark]);
-  return ok ? tokens : null;
+  }, [missing, light, dark]);
+  return tokens;
 }

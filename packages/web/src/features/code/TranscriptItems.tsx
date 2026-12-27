@@ -729,7 +729,7 @@ function ToolDetailView({
           {view.node && <UINodeRenderer node={view.node} onOpenFile={openFile} />}
         </>
       )}
-      {d.t === "command" && d.command && <CodeBlock text={`$ ${d.command}`} />}
+      {d.t === "command" && d.command && <CodeBlock text={d.command} command />}
       {d.t === "edit" &&
         (d.files.length > 0 ? (
           <DiffView files={d.files} />
@@ -866,6 +866,7 @@ function TextPayloadPart({
       <CodeBlock
         text={running ? outputPreview(text, 12).text : preview && !showFull ? preview.text : text}
         lang={lang || undefined}
+        output
         className="mt-1"
         maxHeight={mobile ? undefined : "24rem"}
       />
@@ -1008,10 +1009,10 @@ function NoticeItem({
       data-testid="notice"
       data-level={level}
       className={cn(
-        "flex min-w-0 items-start gap-2 border-l-2 py-0.5 pl-2 text-xs",
-        level === "info" && "border-transparent text-subtle",
-        level === "warning" && "border-warning text-muted",
-        level === "error" && "border-danger text-text",
+        "flex min-w-0 items-start gap-2 px-2 text-xs",
+        level === "info" && "py-0.5 text-subtle",
+        level === "warning" && "rounded-md bg-warning-soft py-1 text-text",
+        level === "error" && "rounded-md bg-danger-soft py-1 text-text",
       )}
     >
       <Icon
