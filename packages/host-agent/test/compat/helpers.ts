@@ -484,6 +484,9 @@ export async function startCompatHarness(opts: {
     const pi = makePiEnv({
       mockUrl: mock.url,
       settings: {
+        // Pi 1.9.1 takes keyboard focus for its first-run animation in every fresh test HOME.
+        // Start on the editor as a returning user would, not in the welcome screen.
+        radiusIntroShown: true,
         ...opts.settings,
         packages:
           opts.userPackages ?? (opts.projectPackages ? [] : pluginPackages(opts.plugins, suiteDir)),
