@@ -1,6 +1,15 @@
-import { backToChat, createSession, expect, openSessionPanel, test, viewportOf } from "./support";
+import type { Page } from "@playwright/test";
+import { createSession, expect, test, viewportOf } from "./support";
 
-test("session-scoped slots, palette and namespaced form", async ({
+/** The session's Tools list, from its header. */
+async function openTools(page: Page) {
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
+  const tools = page.getByTestId("tools");
+  await expect(tools).toBeVisible();
+  return tools;
+}
+
+test("session-scoped slots, Tools, palette and namespaced form", async ({
   page,
   api,
   state,
@@ -11,50 +20,74 @@ test("session-scoped slots, palette and namespaced form", async ({
   await api("POST", `/api/sessions/${id}/prompt`, { text: "/fixture-slots" });
   await page.goto(`/code/${encodeURIComponent(id)}`);
   const mobile = viewportOf(info) === "mobile";
+  const inspector = page.getByTestId("inspector");
+  /** Leave what is open for the chat, a page at a time on a phone. */
+  const toChat = async () => {
+    if (!mobile) {
+      await page.getByRole("button", { name: /^Close (Tools|Slots)/ }).click();
+    } else {
+      await page.getByRole("button", { name: "Back", exact: true }).click();
+      await page.getByRole("button", { name: /^Back to chat/ }).click();
+    }
+    await expect(inspector).toHaveCount(0);
+  };
   if (!mobile) {
     await expect(page.getByLabel("Adapter header")).toContainText("Fixture slots active");
     await expect(page.getByLabel("Adapter footer")).toContainText("No action yet");
-    if (viewportOf(info) === "compact")
-      await page.getByRole("button", { name: "Show inspector" }).click();
-    await expect(
-      page.getByTestId("inspector").getByRole("tab", { name: "Slots details" }),
-    ).toBeVisible();
-    await page.getByTestId("inspector").getByRole("tab", { name: "Slots details" }).click();
-    await expect(page.getByTestId("inspector").getByLabel("Fixture note")).toBeVisible();
-    await page.getByTestId("inspector").getByLabel("Fixture note").fill("from panel");
-    await page.getByTestId("inspector").getByRole("button", { name: "Save note" }).click();
-    await expect(page.getByLabel("Adapter footer")).toContainText("Saved note: from panel");
-    await page.getByTestId("inspector").getByRole("tab", { name: "Details", exact: true }).click();
-    await expect(
-      page
-        .getByTestId("inspector")
-        .getByRole("region", { name: "Panels" })
-        .getByText("Slots details"),
-    ).toHaveCount(0);
-    const frameTab = page.getByTestId("inspector").getByRole("tab", { name: "Slots frame" });
-    await frameTab.click();
-    const frame = page.getByTestId("inspector").locator('iframe[title="Slots frame"]');
-    await expect(frame).toHaveAttribute("sandbox", "allow-scripts");
-    await expect(frame.contentFrame().getByLabel("Renderer state")).toHaveText(
-      "Fixture slots active",
-    );
-    await api("POST", `/api/sessions/${id}/prompt`, { text: "/fixture-slots Changed state" });
-    await expect(frame.contentFrame().getByLabel("Renderer state")).toHaveText("Changed state");
-    if (viewportOf(info) === "compact")
-      await page
-        .getByRole("dialog", { name: "Inspector" })
-        .getByRole("button", { name: "Close" })
-        .click();
-  } else {
-    await openSessionPanel(page, "Details");
-    const mobilePanels = page.getByRole("region", { name: "Session panels" });
-    await expect(mobilePanels.getByText("Portable frame: Fixture slots active")).toBeVisible();
-    await expect(mobilePanels.locator("iframe")).toHaveCount(0);
-    await backToChat(page);
   }
-  await expect(page.getByLabel("Trackers")).toContainText("Slots ready");
+
+  // Every width lists the extension's views in Tools, by the names it gave them.
+  const tools = await openTools(page);
+  const extensions = tools.getByRole("region", { name: "Extensions", exact: true });
+  await expect(extensions.getByRole("button", { name: /^Slots details\b/ })).toBeVisible();
+  await expect(extensions.getByRole("button", { name: /^Slots frame\b/ })).toBeVisible();
+  await expect(extensions.getByRole("button", { name: /^Slots palette\b/ })).toBeVisible();
+  // A tracker of work in progress is with the running work, saying how far it is.
+  await expect(
+    tools
+      .getByRole("region", { name: "Running work", exact: true })
+      .getByRole("button", { name: /^Slots tracker\b/ }),
+  ).toContainText("1/2");
+  await extensions.getByRole("button", { name: /^Slots details\b/ }).click();
+  await inspector.getByLabel("Fixture note").fill("from panel");
+  await inspector.getByRole("button", { name: "Save note" }).click();
+  // The footer that repeats the saved note is in the list a phone does not show beside this.
+  if (mobile) await expect(inspector.getByRole("alert")).toHaveCount(0);
+  else await expect(page.getByLabel("Adapter footer")).toContainText("Saved note: from panel");
+  await toChat();
+
+  // The custom renderer is a sandboxed frame on wide layouts and its portable text on a phone;
+  // both follow the session's state.
+  await (await openTools(page)).getByRole("button", { name: /^Slots frame\b/ }).click();
+  const frame = inspector.locator('iframe[title="Slots frame"]');
+  const shows = async (value: string) => {
+    if (mobile) await expect(inspector.getByText(`Portable frame: ${value}`)).toBeVisible();
+    else await expect(frame.contentFrame().getByLabel("Renderer state")).toHaveText(value);
+  };
+  if (mobile) await expect(frame).toHaveCount(0);
+  else await expect(frame).toHaveAttribute("sandbox", "allow-scripts");
+  await shows("Fixture slots active");
+  await api("POST", `/api/sessions/${id}/prompt`, { text: "/fixture-slots Changed state" });
+  await shows("Changed state");
+  await toChat();
+
+  // Details does not repeat a view that has a place of its own.
+  await (await openTools(page)).getByRole("button", { name: /^Details\b/ }).click();
+  await expect(
+    inspector.getByRole("region", { name: "Panels" }).getByText("Slots details"),
+  ).toHaveCount(0);
+  if (mobile) await toChat();
+  else await page.getByRole("button", { name: "Close Details", exact: true }).click();
+
+  // The composer keeps trackers behind one summary that says something is running.
+  const trackers = page.getByLabel("Trackers");
+  const activity = trackers.getByRole("button", { name: /^Activity/ });
+  await expect(activity).toContainText("1 running");
+  await expect(trackers).not.toContainText("Slots ready");
+  await activity.click();
+  await expect(trackers).toContainText("Slots ready");
   // Contract v2: a tracker with its count and step, opening a checklist.
-  const tracker = page.getByLabel("Trackers").getByRole("button", { name: /Slots tracker/ });
+  const tracker = trackers.getByRole("button", { name: /Slots tracker/ });
   await expect(tracker).toContainText("1/2");
   // A phone shows the short form: the name and its count, without the step in progress.
   if (mobile) await expect(tracker).not.toContainText("Second step");
@@ -64,9 +97,9 @@ test("session-scoped slots, palette and namespaced form", async ({
   await expect(detail.getByText("First step")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(detail).toHaveCount(0);
-  // Desktop ran /fixture-slots twice above, so there is a card per run: check the latest.
+  // /fixture-slots ran twice above, so there is a card per run: check the latest.
   await expect(page.getByTestId("notice-card").last()).toContainText("Slots custom card");
-  await expect(page.getByTestId("inspector").getByText("Hidden slots fixture")).toHaveCount(0);
+  await expect(page.getByText("Hidden slots fixture")).toHaveCount(0);
   const composer = page.getByTestId("composer");
   const draft = composer.getByRole("textbox", { name: "Message to Pi" });
   const suggestionChip = composer.getByTestId("suggestion-chip");
@@ -100,29 +133,36 @@ test("session-scoped slots, palette and namespaced form", async ({
     });
     await expect(footer).toContainText("Saved note: from legacy action");
   }
+
+  // The same action from the palette and from Tools: each asks first, and Cancel runs nothing.
+  const confirmation = page.getByRole("dialog", { name: "Slots palette" });
   await page.keyboard.press("Meta+k");
   const palette = page.getByRole("dialog", { name: "Command palette" });
   await expect(palette).toBeVisible();
   await palette.getByRole("combobox", { name: "Search" }).fill("Slots palette");
   await palette.getByText("Slots palette", { exact: true }).click();
-  const confirmation = page.getByRole("dialog", { name: "Slots palette" });
   await expect(confirmation).toContainText("Confirm fixture action");
   await confirmation.getByRole("button", { name: "Cancel" }).click();
+  await expect(confirmation).toHaveCount(0);
+  const search = (await openTools(page)).getByRole("searchbox", { name: "Search tools" });
+  await search.fill("fixture-slots");
+  await page
+    .getByTestId("tools")
+    .getByRole("button", { name: /^Slots palette\b/ })
+    .click();
+  await expect(confirmation).toContainText("Confirm fixture action");
+  await confirmation.getByRole("button", { name: "Cancel" }).click();
+  await expect(confirmation).toHaveCount(0);
   if (!mobile)
     await expect(page.getByLabel("Adapter footer")).not.toContainText("Recorded fixture action");
+
+  // What the extension withdraws leaves Tools and the composer without a reload.
+  await search.fill("Slots");
   await api("POST", `/api/sessions/${id}/prompt`, { text: "/fixture-slots-clear" });
-  await expect(page.getByLabel("Trackers").getByText("Slots ready")).toHaveCount(0);
-  await expect(
-    page.getByLabel("Trackers").getByRole("button", { name: /Slots tracker/ }),
-  ).toHaveCount(0);
-  if (!mobile) {
-    if (viewportOf(info) === "compact")
-      await page.getByRole("button", { name: "Show inspector" }).click();
-    await expect(
-      page.getByTestId("inspector").getByRole("tab", { name: "Slots frame" }),
-    ).toHaveCount(0);
-  } else {
-    await openSessionPanel(page, "Details");
-    await expect(page.getByRole("region", { name: "Session panels" })).toHaveCount(0);
-  }
+  for (const name of [/^Slots details\b/, /^Slots tracker\b/, /^Slots palette\b/, /^Slots frame\b/])
+    await expect(page.getByTestId("tools").getByRole("button", { name })).toHaveCount(0);
+  if (mobile) await page.getByRole("button", { name: /^Back to chat/ }).click();
+  else await page.getByRole("button", { name: "Close Tools", exact: true }).click();
+  await expect(trackers.getByText("Slots ready")).toHaveCount(0);
+  await expect(trackers.getByRole("button", { name: /Slots tracker/ })).toHaveCount(0);
 });

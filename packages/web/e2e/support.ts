@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from "node:fs";
 import { test as base, expect, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { type E2EState, readState } from "./state";
 
@@ -101,25 +102,80 @@ export async function createSession(
   return s.id;
 }
 
-/** Create a task through the API. */
+/**
+ * Create an interactive session on the PTY host, in a new worktree so tests don't share one,
+ * and wait for `until`.
+ */
+export async function createPtySession(
+  api: Api,
+  state: E2EState,
+  title: string,
+  prompt: string,
+  until: (s: any) => boolean = (s) => s.runtime === "idle" && !!s.lastAssistantText,
+): Promise<{ id: string; workspaceId: string }> {
+  const s = await api<{ id: string; workspaceId: string }>("POST", "/api/sessions", {
+    projectId: state.projectId,
+    workspace: {
+      checkoutId: state.pty.checkoutId,
+      newBranch: `e2e-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
+      base: null,
+    },
+    title,
+    prompt,
+  });
+  await poll(
+    `terminal session ${title}`,
+    async () => until(await api("GET", `/api/sessions/${s.id}`)),
+    60_000,
+  );
+  return { id: s.id, workspaceId: s.workspaceId };
+}
+
+/** The session's pending interaction titled `title`. */
+export async function pendingRequest(
+  api: Api,
+  sessionId: string,
+  title: string,
+): Promise<{ id: string; revision: number }> {
+  return poll(`pending "${title}"`, async () => {
+    const list: any[] = await api("GET", `/api/interactions?sessionId=${sessionId}&state=pending`);
+    return list.find((i) => i.title === title);
+  });
+}
+
+export interface Outcome {
+  id: string;
+  step: "decision" | "second" | "rollout";
+  outcome: string;
+  note?: string;
+}
+
+/** What the portable fixture extension was answered for one run. */
+export function outcomes(state: E2EState, run: string): Outcome[] {
+  if (!existsSync(state.pty.outcomesFile)) return [];
+  return readFileSync(state.pty.outcomesFile, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as Outcome)
+    .filter((o) => o.id === run);
+}
+
+/** Create a task through the API. It runs on the RPC host unless its policy says otherwise. */
 export async function createTask(
   api: Api,
   state: E2EState,
   body: Record<string, unknown>,
 ): Promise<{ id: string; title: string }> {
-  return api("POST", "/api/tasks", { projectId: state.projectId, ...body });
+  return api("POST", "/api/tasks", {
+    projectId: state.projectId,
+    ...body,
+    policy: { hostId: state.hostId, ...(body.policy as object | undefined) },
+  });
 }
 
 /** A unique suffix for titles created by one test. */
 export function uid(info: TestInfo): string {
   return `${info.project.name.split("-")[0]}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
-}
-
-/** Phone: switch the session to one of its panes (the switcher under the nav bar). */
-export async function openSessionPanel(page: Page, tab: "Changes" | "Details" | "PR" = "Changes") {
-  const tabs = page.getByTestId("session-panel-tabs");
-  await expect(tabs).toBeVisible();
-  await tabs.getByRole("radio", { name: new RegExp(`^${tab}`) }).click();
 }
 
 /** Phone: leave the panel for the chat. */
@@ -144,7 +200,7 @@ export async function touchDrag(
   { steps = 12, holdMs = 0 }: { steps?: number; holdMs?: number } = {},
 ) {
   const cdp = await page.context().newCDPSession(page);
-  const send = (type: string, p?: Point) =>
+  const send = (type: "touchStart" | "touchMove" | "touchEnd", p?: Point) =>
     cdp.send("Input.dispatchTouchEvent", {
       type,
       touchPoints: p ? [{ x: p.x, y: p.y, id: 0 }] : [],

@@ -1,14 +1,12 @@
 import type { SessionAdaptersResult, TranscriptItem } from "@pifi/protocol";
-import {
-  backToChat,
-  createSession,
-  expect,
-  openExtensions,
-  openSessionPanel,
-  poll,
-  test,
-  viewportOf,
-} from "./support";
+import type { Page } from "@playwright/test";
+import { createSession, expect, openExtensions, poll, test, viewportOf } from "./support";
+
+/** The session's Tools list, from its header. */
+async function openTools(page: Page) {
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
+  return page.getByTestId("tools");
+}
 
 const staleMessage = "This extension view changed. Reopen it before trying again.";
 
@@ -26,13 +24,7 @@ test("session inspection, readiness reason and safe reload preserve the draft", 
   await page.goto(`/code/${id}`);
   const draft = page.getByTestId("composer").getByRole("textbox", { name: "Message to Pi" });
   await draft.fill("A draft that must survive adapter reload");
-  if (viewportOf(info) === "mobile") {
-    await openSessionPanel(page, "Details");
-  } else {
-    if (viewportOf(info) === "compact")
-      await page.getByRole("button", { name: "Show inspector" }).click();
-    await page.getByTestId("inspector").getByRole("tab", { name: "Details", exact: true }).click();
-  }
+  await (await openTools(page)).getByRole("button", { name: /^Diagnostics\b/ }).click();
   await openExtensions(page);
   const inspection = page.getByRole("region", { name: "Session adapters", exact: true });
   await expect(inspection).toContainText("Catalog: active");
@@ -67,19 +59,13 @@ test("session inspection, readiness reason and safe reload preserve the draft", 
   const after = await api<SessionAdaptersResult>("GET", `/api/sessions/${id}/adapters`);
   expect(after.generation).not.toBe(before.generation);
   // Cleared fixture contributions stay removed after replacement.
-  if (viewportOf(info) === "mobile") {
-    await expect(page.getByRole("region", { name: "Session panels" })).toHaveCount(0);
-    await backToChat(page);
-  } else {
-    await expect(
-      page.getByTestId("inspector").getByRole("tab", { name: "Slots details" }),
-    ).toHaveCount(0);
-    if (viewportOf(info) === "compact")
-      await page
-        .getByRole("dialog", { name: "Inspector" })
-        .getByRole("button", { name: "Close" })
-        .click();
-  }
+  const mobile = viewportOf(info) === "mobile";
+  if (mobile) await page.getByRole("button", { name: "Back", exact: true }).click();
+  else await openTools(page);
+  const tools = page.getByTestId("tools");
+  await expect(tools.getByRole("button", { name: /^Details\b/ })).toBeVisible();
+  await expect(tools.getByRole("button", { name: /^Slots / })).toHaveCount(0);
+  if (mobile) await page.getByRole("button", { name: /^Back to chat/ }).click();
   await expect(draft).toHaveValue("A draft that must survive adapter reload");
 });
 
@@ -183,7 +169,7 @@ test("old hosts have no session reload control or speculative inspection request
   api,
   state,
   signIn,
-}, info) => {
+}) => {
   await signIn();
   const id = await createSession(api, state, "Legacy adapters", "Ready for legacy host");
   await page.routeWebSocket("**/ws/client", (client) => {
@@ -204,10 +190,7 @@ test("old hosts have no session reload control or speculative inspection request
     return route.abort();
   });
   await page.goto(`/code/${id}?tab=extensions`);
-  if (viewportOf(info) === "mobile") {
-    await openSessionPanel(page, "Details");
-    await openExtensions(page);
-  }
+  await expect(page.getByTestId("inspector")).toHaveAttribute("data-view", "extensions");
   await expect(
     page.getByText("This host does not support adapter development.", { exact: false }),
   ).toBeVisible();

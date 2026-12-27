@@ -132,7 +132,9 @@ for (const phone of [false, true]) {
       const collision = join(root, repo.name);
       const unused = join(root, "unused-checkout");
       const existing = join(root, "existing-checkout");
-      const hostPath = `/api/hosts/${state.hostId}`;
+      // The interactive host: the only one the launch sheet can start sessions on.
+      const { hostId, hostName } = state.pty;
+      const hostPath = `/api/hosts/${hostId}`;
       const { checkoutRoot } = await api<Host>("GET", hostPath);
       mkdirSync(collision, { recursive: true });
       const sentinel = join(collision, "leave-alone.txt");
@@ -145,7 +147,7 @@ for (const phone of [false, true]) {
       const connectionId = await registerFixtureCatalog(api, account);
       try {
         await signIn();
-        await page.goto(`/settings/hosts/${state.hostId}`);
+        await page.goto(`/settings/hosts/${hostId}`);
         await page.getByLabel("Directory on this host").fill(root);
         await page.getByRole("button", { name: "Save location", exact: true }).click();
         await expect.poll(async () => (await api<Host>("GET", hostPath)).checkoutRoot).toBe(root);
@@ -180,7 +182,7 @@ for (const phone of [false, true]) {
           await page.goto(`${projectsPath}/${project.id}`);
           await expect(page.getByText("No checkout yet", { exact: true })).toBeVisible();
           await page.getByRole("button", { name: "Prepare checkout", exact: true }).click();
-          await page.getByLabel("Checkout host").selectOption(state.hostId);
+          await page.getByLabel("Checkout host").selectOption(hostId);
         } else {
           await page.goto("/code");
           await page.getByTestId("new-session").click();
@@ -193,7 +195,7 @@ for (const phone of [false, true]) {
             await page.getByRole("combobox", { name: "Search projects" }).fill(project.name);
             await page.getByRole("option", { name: project.name }).click();
           }
-          await launcher.getByLabel("Host", { exact: true }).selectOption(state.hostId);
+          await launcher.getByLabel("Host", { exact: true }).selectOption(hostId);
           await prompt.fill(draft);
           await expect(launcher.getByText("No checkout yet", { exact: true })).toBeVisible();
           await expect(start).toBeDisabled();
@@ -213,7 +215,7 @@ for (const phone of [false, true]) {
         await alternative.fill("unused-checkout");
         await confirmFolder.click();
         await expect(
-          preparation.getByRole("button", { name: `Clone to ${state.hostName}`, exact: true }),
+          preparation.getByRole("button", { name: `Clone to ${hostName}`, exact: true }),
         ).toBeVisible();
         await expect(preparation.getByText(unused, { exact: true })).toBeVisible();
         await preparation.getByRole("button", { name: "Cancel preview", exact: true }).click();
@@ -240,7 +242,7 @@ for (const phone of [false, true]) {
         expect(starts).toBe(0);
         if (!phone) {
           await expect(prompt).toHaveValue(draft);
-          await expect(launcher.getByLabel("Host", { exact: true })).toHaveValue(state.hostId);
+          await expect(launcher.getByLabel("Host", { exact: true })).toHaveValue(hostId);
           await expect(start).toBeEnabled();
         }
         expect(readFileSync(dirty, "utf8")).toBe("keep my unstaged changes\n");

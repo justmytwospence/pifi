@@ -18,7 +18,7 @@ async function findSessionForTouch(page: Page, title: string) {
   await nav.getByRole("searchbox", { name: "Search sessions" }).fill(title);
   // Other specs share the seeded branch. Isolate the row before measuring touch coordinates.
   await expect(nav.getByTestId("session-row")).toHaveCount(1);
-  const row = nav.getByRole("link", { name: new RegExp(title) });
+  const row = nav.getByTestId("session-row");
   await row.scrollIntoViewIfNeeded();
   return row;
 }
@@ -75,7 +75,7 @@ test.describe("phone gestures", () => {
     );
   });
 
-  test("swipe left on a session's chat opens Changes, right goes back to the list", async ({
+  test("a sideways drag over the chat opens nothing; Changes is a tap, and Back leads out", async ({
     page,
     api,
     signIn,
@@ -87,11 +87,20 @@ test.describe("phone gestures", () => {
     await page.goto("/code");
     await (await findSessionForTouch(page, title)).tap();
     await expect(page.getByTestId("conversation")).toBeVisible();
-    await touchDrag(page, { x: 320, y: 300 }, { x: 80, y: 300 });
-    await expect(page.getByTestId("session-panel-tabs")).toBeVisible();
-    await touchDrag(page, { x: 80, y: 300 }, { x: 330, y: 300 });
+    for (const [from, to] of [
+      [320, 80],
+      [80, 330],
+    ] as const) {
+      await touchDrag(page, { x: from, y: 300 }, { x: to, y: 300 });
+      await expect(page.getByTestId("conversation")).toBeVisible();
+      await expect(page.getByTestId("inspector")).toHaveCount(0);
+    }
+    await page.getByRole("button", { name: /^Changes\b/ }).tap();
+    await expect(page.getByTestId("inspector")).toHaveAttribute("data-view", "changes");
+    await expect(page.getByTestId("conversation")).toBeHidden();
+    await page.goBack();
     await expect(page.getByTestId("conversation")).toBeVisible();
-    await touchDrag(page, { x: 80, y: 300 }, { x: 330, y: 300 });
+    await page.goBack();
     await expect(page).toHaveURL(/\/code$/);
   });
 
@@ -161,29 +170,40 @@ test.describe("phone gestures", () => {
     await expect(page).toHaveURL(/\/more$/);
   });
 
-  test("More > Edit moves a page into the bottom bar", async ({ page, signIn }) => {
+  test("a bottom bar arranged in an older version is the fixed one, and keeps its setting", async ({
+    page,
+    signIn,
+  }) => {
     await signIn();
+    const stored = { navOrder: ["queue", "board", "code"], navBar: 2 };
+    await page.addInitScript((nav) => {
+      const saved = JSON.parse(localStorage.getItem("pifi:prefs") ?? '{"state":{},"version":3}');
+      saved.state = { ...saved.state, ...nav };
+      localStorage.setItem("pifi:prefs", JSON.stringify(saved));
+    }, stored);
     await page.goto("/more");
     const nav = page.getByRole("navigation", { name: "Primary" });
+    await expect(nav.getByRole("link")).toHaveCount(3);
     await expect(nav.getByRole("link", { name: "Queue" })).toHaveCount(0);
-    await page.getByRole("button", { name: "Edit" }).tap();
-    const handle = page.getByRole("button", { name: "Move Queue" });
-    await handle.focus();
-    await page.keyboard.press("ArrowUp");
-    await page.keyboard.press("ArrowUp");
-    await page.getByRole("button", { name: "Done" }).tap();
-    await expect(nav.getByRole("link", { name: "Queue" })).toBeVisible();
-    await expect(page.getByRole("link", { name: /Queue/ }).first()).toBeVisible();
-    await page.goto("/settings/device");
-    await page.getByRole("button", { name: "Reset to default" }).click();
-    await page.goto("/more");
-    await expect(nav.getByRole("link", { name: "Queue" })).toHaveCount(0);
+    // The page it named is one tap away under More, and there is nothing left to arrange.
+    await expect(page.getByRole("button", { name: "Edit" })).toHaveCount(0);
+    await page
+      .getByRole("main")
+      .getByRole("link", { name: /^Queue\b/ })
+      .tap();
+    await expect(page).toHaveURL(/\/queue$/);
+    expect(
+      await page.evaluate(() => {
+        const { navOrder, navBar } = JSON.parse(localStorage.getItem("pifi:prefs")!).state;
+        return { navOrder, navBar };
+      }),
+    ).toEqual(stored);
   });
 
   test("a menu is a sheet that closes by dragging it down", async ({ page, signIn }) => {
     await signIn();
     await page.goto("/code");
-    await page.getByRole("button", { name: "View options" }).tap();
+    await page.getByTestId("host-filter").tap();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
     await page.waitForTimeout(450); // the sheet slides in
@@ -216,6 +236,12 @@ test.describe("phone gestures", () => {
       await (await findSessionForTouch(page, title)).tap();
       await expect(page).toHaveURL(/\/code\/ses_/);
       await expect(page.getByTestId("conversation")).toBeVisible();
+      // From a view over the chat it is the chat first, then the list.
+      await page.getByRole("button", { name: /^Changes\b/ }).tap();
+      await expect(page.getByTestId("inspector")).toBeVisible();
+      await touchDrag(page, { x: 4, y: 400 }, { x: 300, y: 405 });
+      await expect(page.getByTestId("conversation")).toBeVisible();
+      await expect(page).toHaveURL(/\/code\/ses_/);
       await touchDrag(page, { x: 4, y: 400 }, { x: 300, y: 405 });
       await expect(page).toHaveURL(/\/code$/);
     });

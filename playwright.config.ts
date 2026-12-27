@@ -2,8 +2,8 @@ import { defineConfig } from "@playwright/test";
 import { E2E_URL } from "./packages/web/e2e/state";
 
 /**
- * Browser tests against the real stack (coordinator + host agent + Pi with the mock model),
- * started by packages/web/e2e/global-setup.ts. Run `pnpm build` first.
+ * Browser tests against the real stack (coordinator + an RPC and a PTY host agent + Pi with the
+ * mock model), started by packages/web/e2e/global-setup.ts. Run `pnpm build` first.
  */
 export default defineConfig({
   testDir: "packages/web/e2e",
@@ -28,6 +28,7 @@ export default defineConfig({
     {
       name: "compact-1024x768",
       testMatch: [
+        "daily-loop.spec.ts",
         "code-desktop.spec.ts",
         "board-desktop.spec.ts",
         "navigator-header.spec.ts",
@@ -41,6 +42,7 @@ export default defineConfig({
     {
       name: "mobile-390x844",
       testMatch: [
+        "daily-loop.spec.ts",
         "board-mobile.spec.ts",
         "clients.spec.ts",
         "code-mobile.spec.ts",
@@ -72,7 +74,7 @@ export default defineConfig({
     {
       // An iPhone on its side: the rail-and-panes layout with little height.
       name: "landscape-852x393",
-      testMatch: ["phone-landscape.spec.ts", "workspace.spec.ts"],
+      testMatch: ["daily-loop.spec.ts", "phone-landscape.spec.ts", "workspace.spec.ts"],
       use: {
         viewport: { width: 852, height: 393 },
         isMobile: true,
@@ -82,7 +84,7 @@ export default defineConfig({
     },
     {
       name: "mobile-360x740",
-      testMatch: ["shared.spec.ts", "workspace.spec.ts"],
+      testMatch: ["daily-loop.spec.ts", "shared.spec.ts", "workspace.spec.ts"],
       use: {
         viewport: { width: 360, height: 740 },
         isMobile: true,

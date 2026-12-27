@@ -7,7 +7,7 @@ test.describe("keyboard layers", () => {
     await signIn();
     await page.goto("/code");
     const opener = page.getByRole("navigation", { name: "Primary" }).getByRole("link", {
-      name: "Board",
+      name: "Projects",
     });
     await opener.focus();
     await page.keyboard.press("ControlOrMeta+k");

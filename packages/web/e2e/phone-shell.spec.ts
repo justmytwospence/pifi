@@ -10,16 +10,47 @@ test.describe("phone shell", () => {
     await signIn();
   });
 
-  test("the tab bar shows every label and New session beside it", { tag: "@smoke" }, async ({
-    page,
-  }) => {
+  test("the tab bar is Sessions, Projects and More, with New session beside it", {
+    tag: "@smoke",
+  }, async ({ page, state }) => {
     await page.goto("/code");
     await expect(page.locator("html")).toHaveAttribute("data-platform", "web");
     const bar = page.getByRole("navigation", { name: "Primary" });
-    for (const label of ["Sessions", "Board", "Attention", "Ask", "More"]) {
-      await expect(bar.getByText(label, { exact: true })).toBeVisible();
+    const tabs = bar.getByRole("link");
+    await expect(tabs).toHaveCount(3);
+    for (const [i, label] of ["Sessions", "Projects", "More"].entries()) {
+      await expect(tabs.nth(i).getByText(label, { exact: true })).toBeVisible();
     }
     await expect(bar.getByTestId("new-session")).toBeVisible();
+    // The bar belongs to the tabs' own screens: a session has the whole height.
+    await page.goto(`/code/${state.sessions.long}`);
+    await expect(page.getByTestId("transcript")).toBeVisible();
+    await expect(bar).toHaveCount(0);
+  });
+
+  test("More leads to every other page", async ({ page }) => {
+    await page.goto("/more");
+    const main = page.getByRole("main");
+    for (const group of ["Activity & review", "Automation", "Manage"]) {
+      await expect(main.getByRole("heading", { name: group, exact: true })).toBeVisible();
+    }
+    for (const [name, path] of [
+      ["Activity", "/attention"],
+      ["Board", "/board"],
+      ["Automations", "/automations"],
+      ["Tasks", "/tasks"],
+      ["Queue", "/queue"],
+      ["Time", "/time"],
+      ["Settings", "/settings"],
+    ] as const) {
+      await expect(main.getByRole("link", { name: new RegExp(`^${name}\\b`) })).toHaveAttribute(
+        "href",
+        path,
+      );
+    }
+    await main.getByRole("link", { name: /^Activity\b/ }).tap();
+    await expect(page).toHaveURL(/\/attention$/);
+    await expect(page.getByRole("heading", { name: "Activity", exact: true })).toBeVisible();
   });
 
   test("a session keeps the list underneath as it was", async ({ page }) => {
@@ -36,33 +67,24 @@ test.describe("phone shell", () => {
     await expect(page.getByRole("searchbox", { name: "Search sessions" })).toHaveValue("main");
   });
 
-  test("session rows are cards on the page", async ({ page }) => {
+  test("session rows are flat on the page and thumb-sized", async ({ page }) => {
     await page.goto("/code");
     const row = page.getByTestId("session-row").first();
     await expect(row).toBeVisible();
-    const colors = await row.evaluate((el) => {
-      const card = el.closest(".touch-pan-y") ?? el;
-      const probe = (v: string) => {
-        const s = document.createElement("span");
-        s.style.color = `var(${v})`;
-        document.body.append(s);
-        const c = getComputedStyle(s).color;
-        s.remove();
-        return c;
-      };
-      return {
-        card: getComputedStyle(card).backgroundColor,
-        surface: probe("--pifi-surface"),
-        radius: getComputedStyle(el).borderTopLeftRadius,
-      };
+    const flat = await row.evaluate((el) => {
+      const clear = ["transparent", "rgba(0, 0, 0, 0)"];
+      const layers = [el, el.closest("[data-swipe-row]"), el.closest("li"), el.closest("ul")];
+      return layers.every((n) => !n || clear.includes(getComputedStyle(n).backgroundColor));
     });
-    expect(colors.card).toBe(colors.surface);
-    expect(Number.parseFloat(colors.radius)).toBeGreaterThan(0);
+    expect(flat).toBe(true);
+    expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   });
 
   test("a sheet spans the screen and sits on its bottom edge", async ({ page, state }) => {
     await page.goto(`/code/${state.sessions.long}`);
-    await page.getByTestId("session-controls").getByRole("button").first().tap();
+    const composer = page.getByTestId("composer");
+    await composer.getByRole("button", { name: /^Activity/ }).tap();
+    await composer.getByTestId("session-controls").getByRole("button").first().tap();
     const sheet = page.getByRole("dialog");
     await expect(sheet).toBeVisible();
     await page.waitForTimeout(600);
@@ -83,6 +105,32 @@ test.describe("phone shell", () => {
     await expect(page).toHaveURL(/\/code$/);
     await bar.getByRole("link", { name: "More" }).tap();
     await expect(page).toHaveURL(/\/settings\/hosts$/);
+  });
+
+  test("a worktree has one back path through its project without a second tab bar", async ({
+    page,
+    state,
+  }) => {
+    await page.goto("/projects");
+    const project = `/projects/${state.projectId}`;
+    await page.getByRole("link", { name: new RegExp(`^${state.projectName}`) }).tap();
+    await expect(page).toHaveURL(new RegExp(`${project}$`));
+    const host = page.getByRole("region", { name: new RegExp(`^${state.pty.hostName} `) });
+    await host.getByRole("link", { name: state.releaseBranch, exact: true }).tap();
+    const worktree = new RegExp(`${project}/worktrees/${state.pty.release.workspaceId}$`);
+    await expect(page).toHaveURL(worktree);
+    await expect(page.getByText(state.pty.release.path, { exact: true })).toBeVisible();
+
+    await expect(page.getByRole("navigation", { name: "Primary" })).toHaveCount(0);
+    await page.getByRole("button", { name: state.projectName }).tap();
+    await expect(page).toHaveURL(new RegExp(`${project}$`));
+    await expect(page.getByRole("navigation", { name: "Primary" })).toHaveCount(0);
+    await page.goto(`${project}/worktrees/${state.pty.release.workspaceId}`);
+    // A deep link has no list behind it: Back goes to the project, then to Projects.
+    await page.getByRole("button", { name: state.projectName }).tap();
+    await expect(page).toHaveURL(new RegExp(`${project}$`));
+    await page.getByRole("button", { name: "Projects" }).tap();
+    await expect(page).toHaveURL(/\/projects$/);
   });
 });
 

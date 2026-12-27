@@ -1,4 +1,5 @@
 import type { WorkspaceGitHub } from "@pifi/protocol";
+import type { Page } from "@playwright/test";
 import { check, logs, SHA, snapshot } from "../test/github-fixtures";
 import { expect, test, viewportOf } from "./support";
 
@@ -16,7 +17,14 @@ function fresh(patch: Partial<WorkspaceGitHub> = {}) {
   return s;
 }
 
-test.describe("GitHub PR inspector", () => {
+/** Another of the session's views, from the header's Tools list. */
+async function openTool(page: Page, name: string) {
+  const tools = page.getByTestId("tools");
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
+  await tools.getByRole("button", { name: new RegExp(`^${name}\\b`) }).click();
+}
+
+test.describe("GitHub PR view", () => {
   test.beforeEach(async ({ signIn, page }) => {
     await signIn();
     // These tests replace gh with HTTP fixtures. Do not let real non-GitHub checkout
@@ -32,7 +40,7 @@ test.describe("GitHub PR inspector", () => {
     });
   });
 
-  test("discovers before a PR tab exists, keeps no-PR/error states discoverable in Details", async ({
+  test("discovers before Tools lists a PR, keeps no-PR/error states discoverable in Details", async ({
     page,
     state,
   }, info) => {
@@ -41,14 +49,16 @@ test.describe("GitHub PR inspector", () => {
       route.fulfill({ json: { github: { available: true, reason: null }, snapshot: value } }),
     );
     await page.goto(`/code/${state.sessions.long}?tab=task`);
-    const details =
-      viewportOf(info) === "mobile"
-        ? page.getByRole("region", { name: "Details", exact: true })
-        : page.getByTestId("inspector");
+    const details = page.getByTestId("inspector");
     await expect(details).toContainText("No pull request is associated with this branch.");
-    await expect(
-      page.getByRole(viewportOf(info) === "mobile" ? "radio" : "tab", { name: "PR", exact: true }),
-    ).toHaveCount(0);
+    if (viewportOf(info) !== "mobile") {
+      // Tools beside the chat, then Details again: no pull request, so none is listed.
+      await page.getByRole("button", { name: "Tools", exact: true }).click();
+      const tools = page.getByTestId("tools");
+      await expect(tools.getByRole("button", { name: /^Changes\b/ })).toBeVisible();
+      await expect(tools.getByRole("button", { name: /^PR\b/ })).toHaveCount(0);
+      await tools.getByRole("button", { name: /^Details\b/ }).click();
+    }
     value = fresh({
       status: "error",
       reason: "GitHub request timed out",
@@ -250,11 +260,6 @@ test.describe("GitHub PR inspector", () => {
     await expect(panel.getByRole("alert")).toContainText("Policy blocks this prompt");
     if (viewportOf(info) === "mobile")
       await page.getByRole("button", { name: /^Back to chat/ }).click();
-    else if (viewportOf(info) === "compact")
-      await page
-        .getByRole("dialog", { name: "Inspector", exact: true })
-        .getByRole("button", { name: "Close", exact: true })
-        .click();
     await expect(page.getByRole("textbox", { name: "Message to Pi" })).toHaveValue(
       "Keep my unsent draft",
     );
@@ -308,7 +313,7 @@ test.describe("GitHub PR inspector", () => {
     );
   });
 
-  test("polls only the selected visible PR pane and suppresses overlapping refreshes", async ({
+  test("polls only the visible PR view and suppresses overlapping refreshes", async ({
     page,
     state,
   }, info) => {
@@ -360,30 +365,32 @@ test.describe("GitHub PR inspector", () => {
     });
     await expect.poll(() => calls).toBe(hidden + 1);
     await expect(panel.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
-    if (viewportOf(info) === "mobile") {
-      await page.getByRole("radio", { name: "Details", exact: true }).click();
-      // Switching is a navigation: wait for it before counting polls.
-      await expect(page.getByRole("region", { name: "Details", exact: true })).toBeVisible();
-    } else
-      await page
-        .getByTestId("inspector")
-        .getByRole("tab", { name: "Details", exact: true })
-        .click();
-    const otherTab = calls;
-    await page.clock.fastForward(180_000);
-    expect(calls).toBe(otherTab);
-    if (viewportOf(info) === "mobile")
-      await page.getByRole("radio", { name: "PR", exact: true }).click();
-    else await page.getByTestId("inspector").getByRole("tab", { name: "PR", exact: true }).click();
-    await expect(panel.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
-    if (viewportOf(info) === "mobile")
+    // Another view of the session: the pull request is off screen, so it is not read.
+    const mobile = viewportOf(info) === "mobile";
+    const view = page.getByTestId("inspector");
+    // The link opened the page over the chat: a phone's bar is the chat's.
+    const toChat = async () => {
       await page.getByRole("button", { name: /^Back to chat/ }).click();
-    else if (viewportOf(info) === "compact")
-      await page
-        .getByRole("dialog", { name: "Inspector", exact: true })
-        .getByRole("button", { name: "Close", exact: true })
-        .click();
-    else await page.getByRole("button", { name: "Hide inspector", exact: true }).click();
+      await expect(view).toHaveCount(0);
+    };
+    if (mobile) await toChat();
+    await openTool(page, "Details");
+    await expect(view).toHaveAttribute("data-view", "task");
+    const otherView = calls;
+    await page.clock.fastForward(180_000);
+    expect(calls).toBe(otherView);
+    const back = page.getByRole("button", { name: "Back", exact: true });
+    if (mobile) {
+      await back.click();
+      await page.getByTestId("tools").getByRole("button", { name: /^PR\b/ }).click();
+    } else await openTool(page, "PR");
+    await expect(view).toHaveAttribute("data-view", "pr");
+    await expect(panel.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
+    if (mobile) {
+      await back.click();
+      await toChat();
+    } else await page.getByRole("button", { name: "Close Pull request", exact: true }).click();
+    await expect(view).toHaveCount(0);
     const closed = calls;
     await page.clock.fastForward(180_000);
     expect(calls).toBe(closed);

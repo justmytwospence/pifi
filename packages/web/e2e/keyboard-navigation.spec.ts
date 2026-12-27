@@ -101,34 +101,66 @@ test.describe("Vim-style app navigation", () => {
     test.skip(isMobile(info), "The phone list has no composer beside it");
     await signIn();
     await page.goto(`/code/${state.sessions.long}`);
-    const row = page.locator(`[data-keyboard-opens-composer="${state.sessions.question}"]`);
+    const target = state.rpcRelease.sessionId;
+    const row = page.locator(`[data-keyboard-opens-composer="${target}"]`);
     await expect(row).toBeVisible();
     await row.focus();
     await page.keyboard.press("Enter");
-    await expect(page).toHaveURL(new RegExp(`/code/${state.sessions.question}`));
-    const composer = page.locator(`[data-keyboard-composer="${state.sessions.question}"]`);
+    await expect(page).toHaveURL(new RegExp(`/code/${target}$`));
+    const composer = page.locator(`[data-keyboard-composer="${target}"]`);
     await expect(composer).toBeFocused();
     await page.keyboard.type("jk");
     await expect(composer).toHaveValue("jk");
   });
 
+  test("Enter on a waiting row opens its request, and typing never answers it", async ({
+    page,
+    signIn,
+    state,
+    api,
+  }, info) => {
+    test.skip(isMobile(info), "The phone list has no composer beside it");
+    await signIn();
+    await page.goto(`/code/${state.sessions.long}`);
+    const row = page.locator(`[data-keyboard-opens-composer="${state.sessions.question}"]`);
+    await expect(row).toBeVisible();
+    await row.focus();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(
+      new RegExp(`/code/${state.sessions.question}\\?interaction=[^&]+$`),
+    );
+    await expect(page.getByTestId("request-dock")).toContainText("Pick a fruit");
+    await page.keyboard.type("jk");
+    await expect(page.getByTestId("request-dock")).toContainText("Pick a fruit");
+    const pending = await api<unknown[]>(
+      "GET",
+      `/api/interactions?sessionId=${state.sessions.question}&state=pending`,
+    );
+    expect(pending).toHaveLength(1);
+  });
+
   test("Ctrl+J and Ctrl+K walk the sidebar and land in the prompt box", async ({
     page,
     signIn,
+    api,
     state,
   }, info) => {
     test.skip(isMobile(info), "The phone list has no sidebar");
     await signIn();
-    await page.goto(`/code/${state.sessions.long}`);
-    await expect(page.locator("[data-keyboard-composer]:visible").first()).toBeVisible();
-    await page.locator("[data-keyboard-composer]:visible").first().focus();
+    // Two sessions of this test's own, alone in the list: the keys follow what it shows.
+    const tag = uid(info);
+    const from = await createSession(api, state, `Walk one ${tag}`, "hello");
+    const to = await createSession(api, state, `Walk two ${tag}`, "hello");
+    await page.goto(`/code/${from}`);
+    await page.getByRole("searchbox", { name: "Search sessions" }).fill(tag);
+    await expect(page.getByTestId("session-row")).toHaveCount(2);
+    await page.locator(`[data-keyboard-composer="${from}"]`).focus();
     await page.keyboard.press("Control+j");
-    await expect(page).not.toHaveURL(new RegExp(`/code/${state.sessions.long}`));
-    const id = decodeURIComponent(page.url().split("/code/")[1]!.split("?")[0]!);
-    await expect(page.locator(`[data-keyboard-composer="${id}"]`)).toBeFocused();
+    await expect(page).toHaveURL(new RegExp(`/code/${to}$`));
+    await expect(page.locator(`[data-keyboard-composer="${to}"]`)).toBeFocused();
     await page.keyboard.press("Control+k");
-    await expect(page).toHaveURL(new RegExp(`/code/${state.sessions.long}`));
-    await expect(page.locator(`[data-keyboard-composer="${state.sessions.long}"]`)).toBeFocused();
+    await expect(page).toHaveURL(new RegExp(`/code/${from}$`));
+    await expect(page.locator(`[data-keyboard-composer="${from}"]`)).toBeFocused();
   });
 
   test("Ctrl+Enter goes to the session that needs input first", async ({
@@ -142,6 +174,7 @@ test.describe("Vim-style app navigation", () => {
     await page.locator("[data-keyboard-composer]:visible").first().focus();
     await page.keyboard.press("Control+Enter");
     await expect(page).toHaveURL(new RegExp(`/code/${state.sessions.question}`));
+    await expect(page.getByTestId("request-dock")).toContainText("Pick a fruit");
   });
 
   test("Alt+2 opens the second sidebar row", async ({ page, signIn, state }, info) => {
@@ -243,7 +276,7 @@ test.describe("Vim-style app navigation", () => {
     await expect(page.getByText("Message copied")).toBeVisible();
   });
 
-  test("the Queue sort keeps the open session on top as Ctrl+Enter cycles", async ({
+  test("what has waited longest stays the first row as Ctrl+Enter cycles", async ({
     page,
     signIn,
     state,
@@ -251,16 +284,16 @@ test.describe("Vim-style app navigation", () => {
     test.skip(isMobile(info), "The phone list has no sidebar");
     await signIn();
     await page.goto(`/code/${state.sessions.long}`);
-    await page.getByRole("button", { name: "View options" }).first().click();
-    await page.getByRole("menuitemradio", { name: /Queue/ }).click();
-    const rows = page.locator("[data-keyboard-opens-composer]");
-    await expect(rows.first()).toHaveAttribute("data-keyboard-opens-composer", state.sessions.long);
+    const first = page.locator("[data-keyboard-opens-composer]").first();
+    const opens = "data-keyboard-opens-composer";
+    await expect(first).toHaveAttribute(opens, state.sessions.question);
     await page.locator("[data-keyboard-composer]:visible").first().focus();
     await page.keyboard.press("Control+Enter");
     await expect(page).toHaveURL(new RegExp(`/code/${state.sessions.question}`));
-    await expect(rows.first()).toHaveAttribute(
-      "data-keyboard-opens-composer",
-      state.sessions.question,
-    );
+    // Going through the list does not reorder it.
+    await expect(first).toHaveAttribute(opens, state.sessions.question);
+    await expect(first).toHaveAttribute("aria-current", "page");
+    await page.keyboard.press("Control+Enter");
+    await expect(first).toHaveAttribute(opens, state.sessions.question);
   });
 });

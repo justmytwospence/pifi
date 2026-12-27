@@ -72,14 +72,16 @@ test.describe("settings scopes", () => {
     },
   );
 
-  test("the Sessions scope menu ends with New scope", async ({ page, signIn }, info) => {
+  test("the Sessions host and scope menu offers New scope", async ({ page, signIn }, info) => {
     test.skip(info.project.name !== "desktop-1440x900", "desktop project only");
     await signIn();
     await page.goto("/code");
-    const select = page.getByTestId("navigator").getByLabel("Scope", { exact: true });
-    await select.selectOption({ label: "New scope…" });
+    const filter = page.getByTestId("navigator").getByTestId("host-filter");
+    await filter.click();
+    await page.getByRole("menuitem", { name: "New scope…" }).click();
     await expect(page.getByRole("dialog", { name: "New scope" })).toBeVisible();
-    await expect(select).toHaveValue("");
+    // Nothing is selected until one is saved.
+    await expect(filter).toHaveAccessibleName("Host and scope: All hosts");
   });
 
   test("the old Settings links land on Scopes and Clients", async ({ page, signIn }) => {

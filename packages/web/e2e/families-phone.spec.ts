@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { createSession, expect, openSessionPanel, test, uid } from "./support";
+import { createSession, expect, test, uid } from "./support";
 
 test.skip(({ isMobile }) => !isMobile, "Phone layout only");
 
@@ -157,9 +157,9 @@ test.describe("session families at phone width", () => {
   test.beforeEach(async ({ api, state, page, signIn }, info) => {
     const tag = uid(info);
     // The Board has one card per branch, led by its newest-needing session: the long session leads
-    // the main workspace's card, so it is the root. The list groups by status, and a started
-    // session nests only under a starter in its own group: the idle ones share the root's, while
-    // the question session asks for the user and sits in another.
+    // the main workspace's card, so it is the root. In the list a quiet started session follows
+    // its starter under Recent, while the question session asks for the user and is under Needs
+    // you.
     const root = state.sessions.long;
     const [child, grand] = [
       await createSession(api, state, `Offspring ${tag}`, "hello offspring"),
@@ -182,30 +182,32 @@ test.describe("session families at phone width", () => {
   test("the session list nests started sessions under their starter", async ({ page }) => {
     await page.goto("/code");
     const rows = page.getByTestId("session-row");
-    const row = (title: string) => rows.filter({ hasText: title });
-    await expect(row(family.grandTitle)).toBeVisible();
+    const row = (id: string) => page.locator(`[data-testid="session-row"][href^="/code/${id}"]`);
+    await expect(row(family.grand)).toBeVisible();
     // Each started session is marked and indented under the root. A started session's own
     // started sessions stay one level in: a deeper tree would not fit a phone's row.
-    const left = async (title: string) => (await row(title).boundingBox())!.x;
+    const left = async (id: string) => (await row(id).boundingBox())!.x;
     const [root, child, grand] = [
-      await left(family.rootTitle),
-      await left(family.childTitle),
-      await left(family.grandTitle),
+      await left(family.root),
+      await left(family.child),
+      await left(family.grand),
     ];
     expect(child).toBeGreaterThan(root);
     expect(grand).toBe(child);
-    for (const title of [family.childTitle, family.grandTitle]) {
-      await expect(row(title).getByTestId("row-started")).toBeVisible();
+    for (const id of [family.child, family.grand]) {
+      await expect(row(id).getByTestId("row-started")).toBeVisible();
     }
     // The question session sits in another group, away from its starter: no arrow there.
-    await expect(row("Question session").getByTestId("row-started")).toHaveCount(0);
+    await expect(row(family.question).getByTestId("row-started")).toHaveCount(0);
     // Order: a started session follows the one that started it.
-    const titles = await rows.getByTestId("session-title").allTextContents();
-    const at = (title: string) => titles.indexOf(title);
-    expect(at(family.childTitle)).toBe(at(family.rootTitle) + 1);
-    expect(at(family.grandTitle)).toBe(at(family.childTitle) + 1);
-    await expect(row(family.rootTitle).getByTestId("row-waiting")).toContainText("waiting on");
-    await expectWhole(page, row(family.grandTitle).getByTestId("session-title"), {
+    const hrefs = await rows.evaluateAll((els) => els.map((el) => el.getAttribute("href") ?? ""));
+    const at = (id: string) => hrefs.findIndex((href) => href.startsWith(`/code/${id}`));
+    expect(at(family.child)).toBe(at(family.root) + 1);
+    expect(at(family.grand)).toBe(at(family.child) + 1);
+    // The one whose answer another session waits for leads the list.
+    expect(at(family.question)).toBe(0);
+    await expect(row(family.root).getByTestId("row-waiting")).toContainText("waiting on");
+    await expectWhole(page, row(family.grand).getByTestId("session-title"), {
       clipped: true,
     });
     await expectNoPageOverflow(page);
@@ -228,7 +230,7 @@ test.describe("session families at phone width", () => {
     await expectNoPageOverflow(page);
   });
 
-  test("Attention ties a started session's item to its starter", async ({ page }) => {
+  test("Activity ties a started session's item to its starter", async ({ page }) => {
     await page.goto("/attention");
     const blocking = page
       .getByTestId("attention-blocking")
@@ -275,22 +277,24 @@ test.describe("session families at phone width", () => {
     await expectNoPageOverflow(page);
   });
 
-  test("the Sessions tab is reachable and lists who started it and what it started", async ({
+  test("Sessions is listed in Tools and says who started it and what it started", async ({
     page,
   }) => {
     await page.goto(`/code/${family.child}`);
-    await openSessionPanel(page);
-    const tabs = page.getByTestId("session-panel-tabs");
-    await tabs.getByRole("radio", { name: "Sessions" }).click();
+    await page.getByRole("button", { name: "Tools", exact: true }).tap();
+    const tools = page.getByTestId("tools");
+    await expectNoPageOverflow(page);
+    await tools
+      .getByRole("region", { name: "Running work", exact: true })
+      .getByRole("button", { name: /^Sessions\b/ })
+      .tap();
     const panel = page.getByTestId("family-panel");
     await expect(panel).toBeVisible();
     await expect(panel).toContainText(`Started by ${family.rootTitle}`);
     await expect(panel.getByTestId("family-child")).toHaveCount(1);
     await expect(panel.getByTestId("family-child")).toContainText(family.grandTitle);
-    // The switcher fits the phone: every option whole.
-    for (const radio of await tabs.getByRole("radio").all()) await expectWhole(page, radio);
     await expectNoPageOverflow(page);
-    // A link from the Board's or the inspector's `?tab=sessions` opens it too.
+    // A link from the Board's `?tab=sessions` opens it too.
     await page.goto(`/code/${family.root}?tab=sessions`);
     await expect(page.getByTestId("family-panel")).toContainText(family.childTitle);
   });

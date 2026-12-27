@@ -60,7 +60,7 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4, 5]
-        pi: ["1.5.0", "1.10.0"]
+        pi: ["1.5.0", "1.10.0", "1.11.0"]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -82,21 +82,34 @@ jobs:
       # hanging-process names whatever keeps a worker alive if the run does not exit.
       - run: pnpm test:slow --shard=${{ matrix.shard }}/5 --reporter=default --reporter=hanging-process
 
-  # A browser smoke test against the real stack; gates promote.sh with the rest of the run.
+  # Exercise the daily loop at every width and the rewritten entry points on the real stack.
   e2e-smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
+    env:
+      PIFI_JOURNEY_SCREENSHOTS: /tmp/daily-loop
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: pnpm }
-      - run: npm install -g @earendil-works/pi-coding-agent@1.5.0
+      - run: npm install -g @earendil-works/pi-coding-agent@1.11.0
       - run: command -v rg || (sudo apt-get update && sudo apt-get install -y ripgrep)
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:e2e:smoke
+      - run: pnpm exec playwright test daily-loop.spec.ts --project=compact-1024x768 --project=mobile-360x740
+      - run: >-
+          pnpm exec playwright test code-desktop.spec.ts code-mobile.spec.ts navigator-header.spec.ts
+          phone-shell.spec.ts phone-landscape.spec.ts workspace.spec.ts keyboard-navigation.spec.ts
+          adapter-slots.spec.ts project-checkout-launcher.spec.ts --grep-invert @smoke
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: daily-loop-screens
+          path: /tmp/daily-loop
+          retention-days: 7
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
@@ -106,11 +119,11 @@ jobs:
 
   plugin-compat:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        pi: ["1.4.0", "1.5.2", "1.6.0", "1.7.0", "1.8.0", "1.9.0", "1.9.1", "1.10.0"]
+        pi: ["1.4.0", "1.5.2", "1.6.0", "1.7.0", "1.8.0", "1.9.0", "1.9.1", "1.10.0", "1.11.0"]
     env:
       PIFI_REQUIRE_PI_PLUGINS: "1"
       PIFI_PI_PLUGINS_DIR: ${{ github.workspace }}/../pi-plugins
@@ -130,8 +143,9 @@ jobs:
           git clone --no-checkout https://github.com/justmytwospence/pi-plugins.git "$PIFI_PI_PLUGINS_DIR"
           git -C "$PIFI_PI_PLUGINS_DIR" checkout --detach "$commit"
           npm ci --prefix "$PIFI_PI_PLUGINS_DIR"
-          for component in pi-ask-user-question pi-tool-gate pi-plan-mode pi-subagents pi-todo pi-bg; do
-            npm ci --prefix "$PIFI_PI_PLUGINS_DIR/packages/$component"
+          cd "$PIFI_PI_PLUGINS_DIR"
+          for component in $(node -p "[...new Set(require('./package.json').pi.extensions.map((e) => e.split('/').slice(1, 3).join('/')))].join(' ')"); do
+            npm ci --prefix "$component"
           done
       - run: pnpm install --frozen-lockfile
       - run: pnpm build

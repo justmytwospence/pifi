@@ -19,6 +19,8 @@ for (const phone of [false, true]) {
         name: "Prepared host",
         checkoutProvision: true,
         checkoutRoot: "~/Projects",
+        // The spread host is the RPC one; launches need a host with terminal sessions.
+        capabilities: { ...host.capabilities!, terminal: true },
       };
       const old = { ...prepared, id: "fixture-old", name: "Older host", checkoutProvision: false };
       const noRoot = {
@@ -147,6 +149,52 @@ for (const phone of [false, true]) {
       expect(provisions).toEqual([{ previewId: "clone-preview" }, { previewId: "reuse-preview" }]);
       expect(launches).toBe(0);
     });
+
+    test("a launch from a worktree stays there and says what stops it", async ({
+      page,
+      signIn,
+      state,
+    }) => {
+      const launches: unknown[] = [];
+      page.on("request", (request) => {
+        if (request.method() === "POST" && new URL(request.url()).pathname === "/api/sessions")
+          launches.push(request.postDataJSON());
+      });
+      await signIn();
+      await page.goto(`/projects/${state.projectId}/worktrees/${state.rpcRelease.workspaceId}`);
+      await page.getByRole("button", { name: "Start another" }).click();
+      const launcher = page.getByRole("dialog", { name: "New session" });
+      const hostPicker = launcher.getByLabel("Host", { exact: true });
+      const workspace = launcher.getByLabel("Workspace");
+      // The same branch exists on the other host, which is the project's default.
+      await expect(hostPicker).toHaveValue(state.hostId);
+      await expect(workspace).toHaveValue(state.rpcRelease.workspaceId);
+      await expect(launcher.getByTestId("new-session-summary")).toContainText(
+        `${state.releaseBranch} on ${state.hostName}`,
+      );
+      // Its session opens as it is; another one is a choice, and this host cannot run it.
+      await expect(launcher.getByRole("button", { name: "Open session" })).toBeEnabled();
+      await launcher.getByTestId("another-session").check();
+      const status = launcher.getByRole("status");
+      await expect(status).toContainText(`Terminal sessions are turned off on ${state.hostName}.`);
+      await expect(status.getByRole("link", { name: "Enable terminal sessions" })).toHaveAttribute(
+        "href",
+        "/settings/hosts",
+      );
+      await expect(
+        launcher.getByRole("button", { name: "Start session", exact: true }),
+      ).toBeDisabled();
+      await expect(hostPicker).toHaveValue(state.hostId);
+
+      // Choosing the other host is explicit, and starts from its own main checkout.
+      await hostPicker.selectOption(state.pty.hostId);
+      await expect(status).toHaveCount(0);
+      await expect(workspace).not.toHaveValue(state.rpcRelease.workspaceId);
+      await expect(launcher.getByTestId("new-session-summary")).toContainText(
+        `on ${state.pty.hostName}`,
+      );
+      expect(launches).toEqual([]);
+    });
   });
 }
 
@@ -163,8 +211,8 @@ test("the Board routes an unplaced issue into preparation without starting work"
     "GET",
     `/api/projects/${projectId}`,
   );
-  const checkout = detail.checkouts[0]!;
-  const workspace = detail.workspaces.find((w) => w.provenance === "main")!;
+  const checkout = detail.checkouts.find((c) => c.hostId === hostId)!;
+  const workspace = detail.workspaces.find((w) => w.provenance === "main" && w.hostId === hostId)!;
   const now = new Date().toISOString();
   const issue = {
     id: "fixture-issue",
@@ -228,6 +276,7 @@ test("the Board routes an unplaced issue into preparation without starting work"
         if (host) {
           host.checkoutProvision = true;
           host.checkoutRoot = "~/Projects";
+          host.capabilities = { ...host.capabilities!, terminal: true };
         }
       }
       client.send(JSON.stringify(frame));

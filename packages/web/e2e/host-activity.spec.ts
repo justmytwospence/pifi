@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
-import { expect, openSessionPanel, test, viewportOf } from "./support";
+import { expect, test } from "./support";
 
 test("@smoke session host queue shows read-only job details", async ({
   page,
   signIn,
   state,
   api,
-}, info) => {
+}) => {
   await signIn();
   const session = await api<{ nativeHandle?: { sessionId?: string } }>(
     "GET",
@@ -58,10 +58,8 @@ test("@smoke session host queue shows read-only job details", async ({
       },
     });
   });
-  await page.goto(`/code/${state.sessions.long}`);
-  if (viewportOf(info) === "mobile") await openSessionPanel(page, "Details");
-  else
-    await page.getByTestId("inspector").getByRole("tab", { name: "Details", exact: true }).click();
+  // Details keeps its Host queue button; Tools lists the same queue as a view.
+  await page.goto(`/code/${state.sessions.long}?tab=task`);
   page.on("request", (request) => {
     if (request.url().includes("/api/") && !["GET", "HEAD"].includes(request.method()))
       writes.push(`${request.method()} ${new URL(request.url()).pathname}`);
@@ -79,6 +77,15 @@ test("@smoke session host queue shows read-only job details", async ({
   await expect(dialog.getByRole("button", { name: /stop|cancel|rerun|logs/i })).toHaveCount(0);
   await own.click();
   await expect(dialog.getByText("Request: bounded · 2 workers")).toBeVisible();
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
+  await page
+    .getByTestId("tools")
+    .getByRole("button", { name: /^Host queue\b/ })
+    .click();
+  await expect(
+    page.getByTestId("inspector").getByRole("button", { name: /My project · Own job/ }),
+  ).toBeVisible();
   expect(writes).toEqual([]);
 });
 

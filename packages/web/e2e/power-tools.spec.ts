@@ -2,16 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import type { E2EState } from "./state";
-import {
-  type Api,
-  createSession,
-  expect,
-  isMobile,
-  openSessionPanel,
-  poll,
-  test,
-  uid,
-} from "./support";
+import { type Api, createSession, expect, isMobile, poll, test, uid } from "./support";
 
 /**
  * Finding a session, and working on its worktree from the browser: files, search, editing and the
@@ -22,7 +13,9 @@ import {
 async function branchSession(api: Api, state: E2EState, branch: string) {
   const checkout = await poll("checkout", async () => {
     const p = await api("GET", `/api/projects/${state.projectId}`);
-    return p.checkouts?.[0]?.id as string | undefined;
+    return p.checkouts?.find((c: { hostId: string }) => c.hostId === state.hostId)?.id as
+      | string
+      | undefined;
   });
   const created = await api("POST", "/api/sessions", {
     projectId: state.projectId,
@@ -42,25 +35,13 @@ async function branchSession(api: Api, state: E2EState, branch: string) {
   };
 }
 
-/** The Files panel: an inspector tab, or a panel of the session's screen on a phone. */
-async function openFiles(page: Page, mobile: boolean) {
-  if (mobile) {
-    await page
-      .getByTestId("session-panel-tabs")
-      .getByRole("radio", { name: "Files", exact: true })
-      .click();
-    return;
-  }
-  await page.getByTestId("inspector").getByRole("tab", { name: "Files", exact: true }).click();
-}
-
-async function openDetails(page: Page, mobile: boolean) {
-  if (mobile) await openSessionPanel(page, "Details");
-  else
-    await page
-      .getByTestId("inspector")
-      .getByRole("tab", { name: /^Details/ })
-      .click();
+/** One of the session's views, from the header's Tools list. */
+async function openTool(page: Page, name: string) {
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
+  await page
+    .getByTestId("tools")
+    .getByRole("button", { name: new RegExp(`^${name}\\b`) })
+    .click();
 }
 
 const editor = (page: Page, file: string) =>
@@ -79,10 +60,12 @@ test("previews sessions without reading them, and hides their names @smoke", asy
   const id = await createSession(api, state, title, "hello");
   await poll("unread reply", async () => (await api("GET", `/api/sessions/${id}`)).unreadSince);
 
-  if (mobile) {
-    await page.getByRole("button", { name: "More actions" }).click();
-    await page.getByRole("menuitem", { name: "Go to session…" }).click();
-  } else await page.keyboard.press("Alt+g");
+  const menuItem = async (name: string) => {
+    await page.getByRole("button", { name: "Session menu" }).click();
+    return page.getByRole("menuitem", { name });
+  };
+  if (mobile) await (await menuItem("Go to session…")).click();
+  else await page.keyboard.press("Alt+g");
   const dialog = page.getByRole("dialog", { name: "Go to session" });
   await dialog.getByRole("combobox").fill(title);
   const row = dialog.getByRole("option").filter({ hasText: title });
@@ -103,10 +86,8 @@ test("previews sessions without reading them, and hides their names @smoke", asy
   await shared.getByRole("button", { name: "Show names" }).click();
   await expect(shared).toHaveCount(0);
 
-  if (mobile) {
-    await page.getByRole("button", { name: "More actions" }).click();
-    await page.getByRole("menuitem", { name: "Go to session…" }).click();
-  } else await page.keyboard.press("Alt+g");
+  if (mobile) await (await menuItem("Go to session…")).click();
+  else await page.keyboard.press("Alt+g");
   await dialog.getByRole("combobox").fill(title);
   if (mobile) {
     await row.click();
@@ -118,14 +99,20 @@ test("previews sessions without reading them, and hides their names @smoke", asy
     return !s.unreadSince;
   });
   if (!mobile) {
-    await page.getByRole("button", { name: "Back to the previous session" }).click();
+    await (await menuItem("Back to the previous session")).click();
     await expect(page).toHaveURL(new RegExp(state.sessions.long));
     await page.goBack();
     await expect(page).toHaveURL(new RegExp(id));
     await page.goForward();
     await expect(page).toHaveURL(new RegExp(state.sessions.long));
     // The browser's own steps moved the same history: this is its first entry again.
-    await expect(page.getByRole("button", { name: "Back to the previous session" })).toBeDisabled();
+    const forward = await menuItem("Forward to the next session");
+    await expect(forward).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Back to the previous session" })).toHaveCount(
+      0,
+    );
+    await page.keyboard.press("Escape");
+    await expect(forward).toHaveCount(0);
     await page.keyboard.press("Alt+Shift+k");
     await expect(page).toHaveURL(new RegExp(id));
   }
@@ -139,7 +126,6 @@ test("finds, edits and saves a file in its worktree", async ({
 }, info) => {
   test.setTimeout(120_000);
   await signIn();
-  const mobile = isMobile(info);
   const branch = `tools-${uid(info)}`.toLowerCase().replace(/[^a-z0-9-]/g, "-");
   const s = await branchSession(api, state, branch);
   const file = "power-notes.txt";
@@ -149,7 +135,7 @@ test("finds, edits and saves a file in its worktree", async ({
   writeFileSync(disk, `${lines.join("\n")}\n`);
 
   await page.goto(`/code/${s.id}`);
-  await openFiles(page, mobile);
+  await openTool(page, "Files");
   await page.getByRole("radio", { name: "Contents", exact: true }).click();
   await page.getByRole("searchbox", { name: "Search file contents" }).fill("NEEDLE is");
   await page.getByRole("button", { name: /^Line 60: / }).click();
@@ -163,7 +149,7 @@ test("finds, edits and saves a file in its worktree", async ({
   await expect(viewer.getByText("Draft saved on this device")).toBeVisible();
   expect(readFileSync(disk, "utf8")).toContain("needle");
   await page.reload();
-  await openFiles(page, mobile);
+  await openTool(page, "Files");
   await page.getByRole("region", { name: "Unsaved drafts" }).getByText(file).click();
   await viewer.getByRole("button", { name: "Resume draft" }).click();
   await expect(editor(page, file)).toHaveValue("first draft\n");
@@ -184,9 +170,17 @@ test("finds, edits and saves a file in its worktree", async ({
   await expect(viewer.getByLabel("File contents")).toContainText("theirs");
 
   // Back and forward through what the workspace showed.
-  await page.getByRole("button", { name: "Back in workspace" }).first().click();
+  await page.getByRole("button", { name: "Back in workspace" }).click();
   await expect(viewer).toBeHidden();
-  await page.getByRole("button", { name: "Forward in workspace" }).first().click();
+  await expect(page.getByTestId("inspector")).toHaveAttribute("data-view", "files");
+  if (isMobile(info)) {
+    // A phone's list has no Forward beside it: Tools leads back to what is open.
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await page
+      .getByTestId("tools")
+      .getByRole("button", { name: /^Open files\b/ })
+      .click();
+  } else await page.getByRole("button", { name: "Forward in workspace" }).click();
   await expect(viewer.getByLabel("File contents")).toContainText("theirs");
 });
 
@@ -197,12 +191,16 @@ test("runs a command the host's owner named, after it is confirmed", async ({
   signIn,
 }, info) => {
   await signIn();
-  const mobile = isMobile(info);
   const branch = `run-${uid(info)}`.toLowerCase().replace(/[^a-z0-9-]/g, "-");
   const s = await branchSession(api, state, branch);
   writeFileSync(join(s.path, "untracked-by-e2e.txt"), "x\n");
   await page.goto(`/code/${s.id}`);
-  await openDetails(page, mobile);
+  // Named by what it does: Tools finds it without knowing where it is.
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
+  const tools = page.getByTestId("tools");
+  await tools.getByRole("searchbox", { name: "Search tools" }).fill("scripts");
+  await expect(tools.getByRole("button", { name: /^Files\b/ })).toHaveCount(0);
+  await tools.getByRole("button", { name: "Quick Actions" }).click();
   await page.getByRole("button", { name: "Run Git status" }).click();
   const dialog = page.getByRole("dialog", { name: "Run Git status?" });
   await expect(dialog).toContainText("git status --short");

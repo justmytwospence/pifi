@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { densityPrefs, expect, poll, test, uid, viewportOf } from "./support";
 
 /** Rewrite what the client socket receives with a JSON reviver, then `after` on the message. */
@@ -48,31 +48,23 @@ async function viewedIn(page: Page, id: string, client: string, machine: string)
 
 /**
  * Header controls that overlap one another, leave the header, or clip their own text. Nested
- * elements (a count inside its radio) are not compared.
+ * elements are not compared.
  */
 async function headerProblems(page: Page): Promise<string[]> {
   return page.getByTestId("navigator-header").evaluate((root) => {
     const box = root.getBoundingClientRect();
     const name = (e: Element) =>
       `${e.tagName.toLowerCase()}[${(e.getAttribute("aria-label") ?? e.textContent ?? "").trim().slice(0, 30)}]`;
-    const els = [
-      ...root.querySelectorAll(
-        "h2, button, select, label, input, [data-chip-scroll], [data-testid^='filter-count'], [data-testid='where-chip'] > span",
-      ),
-    ].filter((e) => {
+    const els = [...root.querySelectorAll("h1, h2, button, label, input")].filter((e) => {
       const r = e.getBoundingClientRect();
-      // Chips scroll inside their row by design; the row itself is checked.
-      return r.width > 0 && r.height > 0 && !e.parentElement?.closest("[data-chip-scroll]");
+      return r.width > 0 && r.height > 0;
     });
     const out: string[] = [];
     for (const e of els) {
       const r = e.getBoundingClientRect();
       if (r.left < box.left - 0.5 || r.right > box.right + 0.5)
         out.push(`${name(e)} leaves the header`);
-      const truncates =
-        getComputedStyle(e).textOverflow === "ellipsis" ||
-        e.tagName === "SELECT" ||
-        e.hasAttribute("data-chip-scroll");
+      const truncates = getComputedStyle(e).textOverflow === "ellipsis";
       if (!truncates && e.scrollWidth > e.clientWidth + 1) out.push(`${name(e)} clips its text`);
     }
     for (let i = 0; i < els.length; i++) {
@@ -91,88 +83,75 @@ async function headerProblems(page: Page): Promise<string[]> {
   });
 }
 
-async function chooseGroup(page: Page, name: RegExp) {
-  await page.getByTestId("navigator").getByRole("button", { name: "View options" }).click();
-  // Group choices precede the sort choices, which also include Status.
-  await page.getByRole("menuitemradio", { name }).first().click();
+/** Pick from the one host and scope menu. "All sessions" is both a scope (first) and what to show. */
+async function choose(page: Page, name: string, which: "first" | "last" = "first") {
+  await page.getByTestId("host-filter").click();
+  await page.getByRole("menuitemradio", { name, exact: true })[which]().click();
+  await expect(page.getByRole("menu", { name: "Host and scope" })).toHaveCount(0);
 }
 
-async function filterLocation(page: Page, label: string) {
-  await page.getByTestId("navigator").getByRole("button", { name: "View options" }).click();
-  await page.getByRole("menuitem", { name: "Filter by run location…" }).click();
-  const dialog = page.getByRole("dialog", { name: "Filter by run location" });
-  await dialog.getByLabel("Run location").selectOption({ label });
-  await expect(dialog).toHaveCount(0);
-}
+/** A session's row, wherever its link leads in the session. */
+const rowOf = (nav: Locator, id: string) =>
+  nav.locator(`[data-testid="session-row"][href^="/code/${id}"]`);
 
 test.describe("Sessions navigator header", () => {
   test.beforeEach(async ({ signIn }) => {
     await signIn();
   });
 
-  test("status groups fold and keep the open session", async ({ page, state }, info) => {
-    test.skip(viewportOf(info) === "mobile", "the phone list has no pane to fold");
-    await page.goto(`/code/${state.sessions.long}`);
+  test("sessions are listed under Needs you, Working and Recent, with no empty heading", async ({
+    page,
+    state,
+  }, info) => {
+    await page.goto(viewportOf(info) === "mobile" ? "/code" : `/code/${state.sessions.long}`);
     const nav = page.getByTestId("navigator");
-    const open = nav.locator('[data-testid="session-row"][aria-current="page"]');
-    await expect(open).toBeVisible();
-    const group = nav
-      .getByTestId("session-group")
-      .filter({ has: page.locator('[data-testid="session-row"][aria-current="page"]') });
-    const rows = group.getByTestId("session-row");
-    await group.getByRole("button", { name: /^Collapse / }).click();
-    await expect(group.getByRole("button", { name: /^Expand / })).toHaveAttribute(
-      "aria-expanded",
-      "false",
-    );
-    // The open session stays; the rest of the group is folded away.
-    await expect(open).toBeVisible();
-    await expect(rows).toHaveCount(1);
-    await group.getByRole("button", { name: /^Expand / }).click();
-    await expect(group.getByRole("button", { name: /^Collapse / })).toHaveAttribute(
-      "aria-expanded",
-      "true",
-    );
+    const groups = nav.getByTestId("session-group");
+    const group = (name: string) =>
+      groups.filter({ has: page.getByRole("heading", { name, exact: true }) });
+    await expect(rowOf(group("Needs you"), state.sessions.question)).toBeVisible();
+    await expect(rowOf(group("Working"), state.runningSessionId)).toBeVisible();
+    await expect(rowOf(group("Recent"), state.sessions.long)).toBeVisible();
+    expect(await groups.getByRole("heading").allTextContents()).toEqual([
+      "Needs you",
+      "Working",
+      "Recent",
+    ]);
+    for (const section of await groups.all()) {
+      expect(await section.getByTestId("session-row").count()).toBeGreaterThan(0);
+    }
+    // Each session once, and nothing folded away.
+    await expect(rowOf(nav, state.sessions.question)).toHaveCount(1);
+    await expect(nav.getByRole("button", { name: /^(Collapse|Expand) / })).toHaveCount(0);
   });
 
-  test("project cards retain the selected session when folded", async ({ page, state }, info) => {
+  test("the open session is the one tinted row, and stays listed when a filter hides it", async ({
+    page,
+    state,
+  }, info) => {
     test.skip(viewportOf(info) !== "desktop", "desktop only");
     await page.goto(`/code/${state.sessions.long}`);
     const nav = page.getByTestId("navigator");
     const open = nav.locator('[data-testid="session-row"][aria-current="page"]');
+    await expect(open).toHaveCount(1);
+    await expect(open).toHaveAttribute("href", `/code/${state.sessions.long}`);
+    const background = (target: Locator) =>
+      target.evaluate((el) => getComputedStyle(el).backgroundColor);
+    const clear = ["transparent", "rgba(0, 0, 0, 0)"];
+    // Flat rows in flat sections: the selection is the only fill.
+    expect(clear).toContain(await background(rowOf(nav, state.sessions.question)));
+    expect(clear).toContain(await background(nav.getByTestId("session-group").first()));
+    expect(clear).not.toContain(await background(open));
+
+    await choose(page, state.pty.hostName);
+    await expect(rowOf(nav, state.pty.release.sessionId)).toBeVisible();
     await expect(open).toBeVisible();
-
-    const statusGroup = nav
-      .getByTestId("session-group")
-      .filter({ has: page.locator('[data-testid="session-row"][aria-current="page"]') });
-    const backgroundColor = async (locator: typeof statusGroup) =>
-      locator.evaluate((el) => getComputedStyle(el).backgroundColor);
-    const statusBackground = await backgroundColor(statusGroup);
-    expect(statusBackground === "transparent" || statusBackground === "rgba(0, 0, 0, 0)").toBe(
-      true,
-    );
-
-    await chooseGroup(page, /^Project\b/);
-    const projectGroup = nav
-      .getByTestId("session-group")
-      .filter({ has: page.locator('[data-testid="session-row"][aria-current="page"]') });
-    await expect(projectGroup).toBeVisible();
-    await expect.poll(() => backgroundColor(projectGroup)).not.toBe(statusBackground);
-    const radius = await projectGroup.evaluate((el) => getComputedStyle(el).borderRadius);
-    expect(parseFloat(radius)).toBeGreaterThan(0);
-    const selectedBackground = await open.evaluate((el) => getComputedStyle(el).backgroundColor);
-    expect(selectedBackground).not.toBe("transparent");
-    expect(selectedBackground).not.toBe(statusBackground);
-
-    await projectGroup.getByRole("button", { name: /^Collapse / }).click();
-    await expect(open).toBeVisible();
-    await expect(projectGroup.getByTestId("session-row")).toHaveCount(1);
-    await projectGroup.getByRole("button", { name: /^Expand / }).click();
-    await expect(projectGroup.getByRole("button", { name: /^Collapse / })).toBeVisible();
-    await expect(projectGroup.getByRole("button", { name: "New session" })).toBeVisible();
+    await expect(open.getByTestId("row-outside")).toHaveText(`Not in ${state.pty.hostName}`);
+    await expect(rowOf(nav, state.rpcRelease.sessionId)).toHaveCount(0);
+    await choose(page, "All hosts");
+    await expect(open.getByTestId("row-outside")).toHaveCount(0);
   });
 
-  test("quiet filter rows above the first session; one action clears every filter", async ({
+  test("one search and one menu above the first session; Reset filters clears both", async ({
     page,
     api,
     state,
@@ -183,30 +162,23 @@ test.describe("Sessions navigator header", () => {
     const row = nav.getByTestId("session-row").first();
     await expect(row).toBeVisible();
 
-    // Height above the first session row: 255 px at 1440x900 and 281 px at 390x844 before; a
-    // phone's large title (34 px, as iOS) takes the rest.
+    // Height above the first session row, without the Activity row (it is there only while
+    // something outside the sessions is outstanding).
     const top = (await nav.boundingBox())!.y;
-    const offset = Math.round((await row.boundingBox())!.y - top);
-    info.annotations.push({
-      type: "header-height",
-      description: `${offset}px`,
-    });
+    const activity = nav.getByTestId("activity-row");
+    const activityHeight = (await activity.count())
+      ? (await activity.boundingBox())!.height + 8
+      : 0;
+    const offset = Math.round((await row.boundingBox())!.y - top - activityHeight);
+    info.annotations.push({ type: "header-height", description: `${offset}px` });
     expect(offset).toBeLessThan(phone ? 230 : 255);
 
     const header = nav.getByTestId("navigator-header");
-    // A phone's scope title and search are in the screen's bar, above the filter rows.
+    // A phone's search is in the screen's bar, above the filter.
     const bar = phone ? nav : header;
-    await expect(bar.getByLabel("Scope", { exact: true })).toHaveValue("");
-    await expect(nav.getByTestId("scope-chip")).not.toHaveAttribute("data-active", "true");
-    await expect(nav.getByTestId("where-chip")).toHaveCount(0);
-    await expect(nav.getByTestId("clear-filters")).toHaveCount(0);
-    // The status summary is folded into the filter: each option counts the rows it lists.
-    await expect(nav.getByTestId("status-summary")).toHaveCount(0);
-    await expect(nav.getByTestId("filter-count-active")).toHaveText(/^\d+$/);
-    await expect(nav.getByTestId("filter-count-attention")).not.toHaveText("0");
-    await expect(nav.getByTestId("filter-count-current")).toHaveText(/^\d+$/);
-    await expect(nav.getByTestId("filter-count-archived")).toHaveCount(0);
-    await expect(nav.getByTestId("session-filters")).toBeVisible();
+    const filter = nav.getByTestId("host-filter");
+    await expect(filter).toHaveAccessibleName("Host and scope: All hosts");
+    await expect(nav.getByTestId("show-all-hosts")).toHaveCount(0);
     const heading = phone
       ? nav.getByRole("heading", { level: 1 })
       : header.getByRole("heading", { name: "Sessions" });
@@ -217,114 +189,118 @@ test.describe("Sessions navigator header", () => {
     const headingBox = (await heading.boundingBox())!;
     const filtersBox = (await nav.getByTestId("session-filters").boundingBox())!;
     expect(filtersBox.y).toBeGreaterThan(headingBox.y);
-    // Sessions are grouped by status by default.
-    await expect(nav.getByTestId("session-group").first()).toBeVisible();
-    const filters = nav.getByRole("radiogroup", { name: "Session filter" });
-    const active = filters.getByRole("radio", { name: /^Active/ });
-    const attention = filters.getByRole("radio", { name: /^Needs input/ });
-    await expect(active).toBeChecked();
-    await active.focus();
-    await page.keyboard.press("ArrowRight");
-    await expect(attention).toBeChecked();
-    await page.keyboard.press("ArrowLeft");
-    await expect(active).toBeChecked();
-    await nav.getByRole("button", { name: "View options" }).click();
-    await expect(
-      page.getByRole("menuitem", { name: "Open latest session needing input" }),
-    ).toBeVisible();
-    await page.keyboard.press("Escape");
 
-    const search = bar.getByLabel("Search sessions", { exact: true });
+    await filter.click();
+    await expect(
+      page.getByRole("menuitem", { name: "Open what has waited longest" }),
+    ).toBeVisible();
+    await expect(page.getByRole("menuitemradio", { name: "All hosts" })).toBeChecked();
+    await page.keyboard.press("Escape");
+    // Needs you alone, then everything again.
+    await choose(page, "Needs you");
+    await expect(filter).toContainText("All hosts · Needs you");
+    await expect(nav.getByTestId("session-group")).toHaveCount(1);
+    await expect(rowOf(nav, state.sessions.question)).toBeVisible();
+    await choose(page, "All sessions", "last");
+    await expect(rowOf(nav, state.sessions.long)).toBeVisible();
+
+    const search = bar.getByRole("searchbox", { name: "Search sessions" });
     if (phone) {
       // Search collapses to an icon on the phone.
-      await expect(bar.getByRole("searchbox")).toHaveCount(0);
+      await expect(search).toHaveCount(0);
       await nav.getByTestId("toggle-search").tap();
-    }
-    if (!phone) {
+    } else {
       await page.keyboard.press("/");
       await expect(search).toBeFocused();
     }
-    await bar.getByRole("searchbox", { name: "Search sessions" }).fill("Long transcript");
+    await search.fill("Long transcript");
     await expect(nav.getByTestId("session-row")).toHaveCount(1);
-    await expect(nav.getByTestId("filter-count-active")).toHaveText("1");
-    // One filter clears on its own; Clear appears once two are set.
-    await expect(nav.getByTestId("clear-filters")).toHaveCount(0);
     if (phone) {
-      // On the phone the search field takes the title row; Cancel puts the scope back and
-      // clears the query. Needs input is the second filter there.
+      // Cancel closes the search and clears the query.
       await nav.getByTestId("toggle-search").tap();
-      await expect(bar.getByRole("searchbox")).toHaveCount(0);
-      await attention.tap();
+      await expect(search).toHaveCount(0);
+      await expect(rowOf(nav, state.sessions.question)).toBeVisible();
+      await nav.getByTestId("toggle-search").tap();
+      await search.fill("Long transcript");
     }
 
-    // A selected view is highlighted with its own clear.
-    const v = await api("POST", "/api/scopes", {
-      name: `chip-${uid(info)}`,
-      mode: "pinned",
-    });
-    await bar.getByLabel("Scope", { exact: true }).selectOption(v.id);
-    await expect(nav.getByTestId("scope-chip")).toHaveAttribute("data-active", "true");
-    await expect(nav.getByRole("button", { name: "Edit scope" })).toHaveCount(0);
-    await bar.getByLabel("Scope", { exact: true }).selectOption("__edit");
+    // The selected scope is named, and one button clears it with the search.
+    const v = await api("POST", "/api/scopes", { name: `chip-${uid(info)}`, mode: "pinned" });
+    await choose(page, v.name);
+    await expect(filter).toHaveAccessibleName(`Host and scope: All hosts · ${v.name}`);
+    await filter.click();
+    await page.getByRole("menuitem", { name: /^Edit scope…/ }).click();
     await expect(page.getByRole("dialog", { name: "Edit scope" })).toBeVisible();
     await page.keyboard.press("Escape");
-    await nav.getByTestId("clear-filters").click();
-    await expect(nav.getByTestId("clear-filters")).toHaveCount(0);
-    await expect(bar.getByLabel("Scope", { exact: true })).toHaveValue("");
-    await expect(nav.getByTestId("scope-chip")).not.toHaveAttribute("data-active", "true");
-    if (phone) await expect(bar.getByRole("searchbox")).toHaveCount(0);
+    await expect(page.getByRole("dialog", { name: "Edit scope" })).toHaveCount(0);
+    await nav.getByRole("button", { name: "Reset filters" }).click();
+    await expect(filter).toHaveAccessibleName("Host and scope: All hosts");
+    if (phone) await expect(search).toHaveCount(0);
     else await expect(search).toHaveValue("");
-    await bar.getByLabel("Scope", { exact: true }).selectOption(v.id);
-    await bar.getByLabel("Scope", { exact: true }).selectOption("");
-    await bar.getByLabel("Scope", { exact: true }).selectOption("__new");
+    await expect(rowOf(nav, state.sessions.question)).toBeVisible();
+
+    await filter.click();
+    await page.getByRole("menuitem", { name: "New scope…" }).click();
     await expect(page.getByRole("dialog", { name: "New scope" })).toBeVisible();
     await page.keyboard.press("Escape");
-    await expect(bar.getByLabel("Scope", { exact: true })).toHaveValue("");
+    await expect(filter).toHaveAccessibleName("Host and scope: All hosts");
     await api("DELETE", `/api/scopes/${v.id}`);
   });
 
-  test("run location filters independently of grouping", async ({ page, state }, info) => {
+  test("a run location filters the list, and says when it hides what needs you", async ({
+    page,
+    state,
+  }, info) => {
     const phone = viewportOf(info) === "mobile";
+    const herdr = `herdr default on ${state.hostName}`;
     await viewedIn(page, state.sessions.long, "herdr:default@mac-pro", state.hostName);
     await densityPrefs(page, { density: "comfortable", densityFit: false });
     await page.goto("/code");
     const nav = page.getByTestId("navigator");
-    const long = nav.getByTestId("session-row").filter({ hasText: "Long transcript session" });
-    await expect(long.getByTestId("row-where")).toHaveText(`herdr default on ${state.hostName}`);
+    const filter = nav.getByTestId("host-filter");
+    await expect(rowOf(nav, state.sessions.long)).toContainText(state.hostName);
 
-    // The location picker works in an ungrouped list.
-    await chooseGroup(page, /^None\b/);
-    await filterLocation(page, `herdr default on ${state.hostName}`);
-    await expect(nav.getByTestId("session-group")).toHaveCount(0);
-    await expect(nav.getByTestId("where-chip")).toContainText(`herdr default on ${state.hostName}`);
+    await choose(page, herdr);
+    await expect(filter).toContainText(herdr);
     await expect(nav.getByTestId("session-row")).toHaveCount(1);
-    await expect(nav.getByTestId("filter-count-active")).toHaveText("1");
+    await expect(rowOf(nav, state.sessions.long)).toBeVisible();
 
-    await nav.getByTestId("new-session").click();
+    await (phone ? page : nav).getByTestId("new-session").click();
     const dialog = page.getByRole("dialog", { name: "New session" });
     await expect(dialog.getByTestId("new-session-where")).toContainText(
       "Clear the run location filter",
     );
     await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
     if (!phone) {
       await page.goto(`/code/${state.sessions.question}`);
-      await expect(nav.getByTestId("row-outside")).toHaveText(
-        `Not in herdr default on ${state.hostName}`,
-      );
-      await expect(nav.getByTestId("row-outside")).toHaveAttribute("data-reason", "where");
+      await expect(nav.getByTestId("row-outside")).toHaveText(`Not in ${herdr}`);
     }
-    await nav.getByRole("button", { name: "Clear run location" }).click();
-    await expect(nav.getByTestId("where-chip")).toHaveCount(0);
-    await chooseGroup(page, /^Host\b/);
-    await expect(
-      nav.getByTestId("session-group").getByRole("heading", { name: new RegExp(state.hostName) }),
-    ).toBeVisible();
-    await expect(
-      nav.getByTestId("session-group").getByRole("heading", { name: /PiFi|Terminal/ }),
-    ).toHaveCount(0);
-    await nav.getByRole("button", { name: `Only ${state.hostName}`, exact: true }).click();
-    await expect(nav.getByTestId("where-chip")).toBeVisible();
-    await nav.getByRole("button", { name: "Clear run location" }).click();
+    // The question waits elsewhere: the filter says so, and one press shows it.
+    await expect(nav.getByTestId("show-all-hosts")).toContainText(
+      /Show all hosts \(\d+ needs? you\)/,
+    );
+    await nav.getByTestId("show-all-hosts").click();
+    await expect(filter).toHaveAccessibleName("Host and scope: All hosts");
+    await expect(rowOf(nav, state.sessions.question)).toBeVisible();
+
+    // One branch name on two machines stays two sessions, each on its own host.
+    const [rpc, pty] = [
+      rowOf(nav, state.rpcRelease.sessionId),
+      rowOf(nav, state.pty.release.sessionId),
+    ];
+    await expect(rpc).toBeVisible();
+    await expect(pty).toBeVisible();
+    await choose(page, state.hostName);
+    await expect(rpc).toBeVisible();
+    await expect(pty).toHaveCount(0);
+    // The choice survives a reload.
+    await page.reload();
+    await expect(filter).toContainText(state.hostName);
+    await expect(rpc).toBeVisible();
+    await expect(pty).toHaveCount(0);
+    await choose(page, "All hosts");
+    await expect(pty).toBeVisible();
   });
 
   test("nothing overlaps or clips at narrow widths, with a scope and location set", async ({
@@ -352,13 +328,17 @@ test.describe("Sessions navigator header", () => {
         await page.keyboard.press(key);
       }
       expect(await headerProblems(page)).toEqual([]);
-      await nav.getByLabel("Scope", { exact: true }).selectOption(v.id);
+      await choose(page, v.name);
       expect(await headerProblems(page)).toEqual([]);
-      await filterLocation(page, `herdr a-long-terminal-name on ${state.hostName}`);
-      await expect(nav.getByTestId("where-chip")).toBeVisible();
+      await choose(page, `herdr a-long-terminal-name on ${state.hostName}`);
+      // The question it hides adds Show all hosts to the row.
+      await expect(nav.getByTestId("show-all-hosts")).toBeVisible();
       expect(await headerProblems(page)).toEqual([]);
-      await nav.getByTestId("clear-filters").click();
-      await expect(nav.getByTestId("where-chip")).toHaveCount(0);
+      await choose(page, "All hosts");
+      await choose(page, "All sessions");
+      await expect(nav.getByTestId("host-filter")).toHaveAccessibleName(
+        "Host and scope: All hosts",
+      );
     }
     await api("DELETE", `/api/scopes/${v.id}`);
   });
@@ -373,6 +353,7 @@ test.describe("Sessions navigator header", () => {
     const title = `A long primary session title that is cut to one line ${branch}`;
     const first = await api("POST", "/api/branches/open", {
       projectId: state.projectId,
+      hostId: state.hostId,
       branch,
       title,
     });
@@ -393,111 +374,72 @@ test.describe("Sessions navigator header", () => {
     await page.goto(phone ? "/code" : `/code/${first.session.id}`);
     const nav = page.getByTestId("navigator");
     const place = `${state.projectName} · ${branch}`;
-    const uniqueRow = nav.getByTestId("session-row").filter({ hasText: place });
-    await expect(uniqueRow.getByTestId("session-title")).toHaveText(place);
-    expect((await uniqueRow.innerText()).split(place)).toHaveLength(2);
-    if (phone) await uniqueRow.tap();
-    await expect(page.getByRole("heading", { name: place, exact: true })).toBeVisible();
+    const row = rowOf(nav, first.session.id);
+    await expect(row.getByTestId("session-title")).toHaveText(place);
+    expect((await row.innerText()).split(place)).toHaveLength(2);
+    if (phone) await row.tap();
+    // The session itself is headed by its title; the row says where it is.
+    await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
     if (phone) await page.getByRole("link", { name: "Back to sessions" }).tap();
     const extra = await api("POST", "/api/branches/open", {
       projectId: state.projectId,
+      hostId: state.hostId,
       branch,
       title: `Extra ${branch}`,
       another: true,
     });
     await page.reload();
-    // Comfortable density can add a terminal-only details line; compare like-for-like rows.
     // The newest session keeps the plain name; the older one takes its title's first words.
     const older = `${place} · A long primary…`;
-    const titled = (text: string) =>
-      nav.getByTestId("session-row").filter({
-        has: page.getByTestId("session-title").filter({
-          hasText: new RegExp(`^${text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`),
-        }),
-      });
-    const row = titled(older);
-    const sibling = titled(place);
+    const sibling = rowOf(nav, extra.session.id);
+    await expect(row.getByTestId("session-title")).toHaveText(older);
     await expect(row.getByTestId("session-title")).toHaveAttribute("title", new RegExp(title));
     await expect(sibling.getByTestId("session-title")).toHaveText(place);
-    if (!phone) await expect(page.getByRole("heading", { name: older, exact: true })).toBeVisible();
-    await expect(row.getByTestId("row-annotations")).toHaveCount(0);
     expect(await row.evaluate((el) => el.querySelector("button") === null)).toBe(true);
     if (phone) await nav.getByTestId("toggle-search").tap();
     await nav.getByRole("searchbox", { name: "Search sessions" }).fill(branch.slice(-8));
-    await expect(nav.getByTestId("filter-count-active")).toHaveText("2");
-    await nav.getByRole("button", { name: "View options" }).click();
-    await page.getByRole("menuitemradio", { name: /^Name\b/ }).click();
-    for (const group of [/^None\b/, /^Project\b/, /^Host\b/, /^Status\b/]) {
-      await chooseGroup(page, group);
-      await expect(row).toBeVisible();
-      await expect(sibling).toBeVisible();
-      await expect(nav.getByTestId("filter-count-active")).toHaveText("2");
-      if (group.source.startsWith("^None"))
-        await expect(nav.getByTestId("session-group")).toHaveCount(0);
-      else await expect(nav.getByTestId("session-group").first()).toBeVisible();
-      await nav.getByRole("button", { name: "View options" }).click();
-      await expect(page.getByRole("menuitemradio", { name: /^Name\b/ })).toHaveAttribute(
-        "aria-checked",
-        "true",
-      );
-      await page.keyboard.press("Escape");
-    }
+    await expect(nav.getByTestId("session-row")).toHaveCount(2);
+    // One is working and one is not: each is under its own heading.
+    await expect(nav.getByTestId("session-group")).toHaveCount(2);
     for (const width of phone
       ? [360, 390]
       : viewportOf(info) === "desktop"
-        ? [220, 264, 360]
-        : [220, 264]) {
+        ? [220, 320, 360]
+        : [220, 300]) {
       if (phone) await page.setViewportSize({ width, height: 844 });
       else {
         const sep = page.getByRole("separator", { name: "Resize navigator" });
         await sep.focus();
-        await page.keyboard.press(width === 220 ? "Home" : width === 264 ? "Enter" : "End");
+        await page.keyboard.press(width === 220 ? "Home" : width === 360 ? "End" : "Enter");
         await expect(sep).toHaveAttribute("aria-valuenow", String(width));
       }
       for (const colorScheme of ["light", "dark"] as const) {
         await page.emulateMedia({ colorScheme });
-        for (const group of ["none", "project"] as const) {
-          await chooseGroup(page, group === "none" ? /^None\b/ : /^Project\b/);
-          // Regrouping slides rows to their new places; measure where they land.
-          await nav.evaluate((el) =>
-            Promise.allSettled(
-              el
-                .getAnimations({ subtree: true })
-                .filter((a) => a.id === "flip")
-                .map((a) => a.finished),
-            ),
-          );
-          const titleBox = (await row.getByTestId("session-title").boundingBox())!;
-          const timeBox = (await row.getByTestId("row-activity").boundingBox())!;
-          const lineHeight = await row
-            .getByTestId("session-title")
-            .evaluate((el) => Number.parseFloat(getComputedStyle(el).lineHeight));
-          // Rows have one height: the title stays on one line and ends in an ellipsis.
-          expect(titleBox.height).toBeLessThanOrEqual(lineHeight + 1);
-          expect(
-            await row
-              .getByTestId("session-title")
-              .evaluate((el) => el.scrollWidth > el.clientWidth),
-          ).toBe(true);
-          // Sub-pixel layout can differ by a hair while another row is still gliding into place.
-          expect((await row.boundingBox())!.height).toBeCloseTo(
-            (await sibling.boundingBox())!.height,
-            1,
-          );
-          expect(titleBox.x + titleBox.width).toBeLessThanOrEqual(timeBox.x + 1);
-          expect(
-            Math.abs((await row.boundingBox())!.x - (await sibling.boundingBox())!.x),
-          ).toBeLessThanOrEqual(1);
-          expect(await headerProblems(page)).toEqual([]);
-          expect(await nav.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
-          const name = `flat-${group}-${phone ? "phone" : "pane"}-${width}-${colorScheme}`;
-          const screenshot = info.outputPath(`${name}.png`);
-          await nav.screenshot({ path: screenshot });
-          await info.attach(name, {
-            path: screenshot,
-            contentType: "image/png",
-          });
-        }
+        const titleBox = (await row.getByTestId("session-title").boundingBox())!;
+        const timeBox = (await row.getByTestId("row-activity").boundingBox())!;
+        const lineHeight = await row
+          .getByTestId("session-title")
+          .evaluate((el) => Number.parseFloat(getComputedStyle(el).lineHeight));
+        // Rows have one height: the title stays on one line and ends in an ellipsis.
+        expect(titleBox.height).toBeLessThanOrEqual(lineHeight + 1);
+        expect(
+          await row.getByTestId("session-title").evaluate((el) => el.scrollWidth > el.clientWidth),
+        ).toBe(true);
+        // Sub-pixel layout can differ by a hair while another row is still gliding into place.
+        expect((await row.boundingBox())!.height).toBeCloseTo(
+          (await sibling.boundingBox())!.height,
+          1,
+        );
+        expect(titleBox.x + titleBox.width).toBeLessThanOrEqual(timeBox.x + 1);
+        expect(
+          Math.abs((await row.boundingBox())!.x - (await sibling.boundingBox())!.x),
+        ).toBeLessThanOrEqual(1);
+        expect(await headerProblems(page)).toEqual([]);
+        expect(await nav.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+        const name = `flat-${phone ? "phone" : "pane"}-${width}-${colorScheme}`;
+        const screenshot = info.outputPath(`${name}.png`);
+        await nav.screenshot({ path: screenshot });
+        await info.attach(name, { path: screenshot, contentType: "image/png" });
       }
     }
     if (!phone) {
@@ -506,15 +448,28 @@ test.describe("Sessions navigator header", () => {
     }
   });
 
-  test("rows keep an urgent preview at every density", async ({ page, state }) => {
-    await densityPrefs(page, { density: "compact", densityFit: false });
-    await page.goto("/code");
-    const nav = page.getByTestId("navigator");
-    const question = nav.getByTestId("session-row").filter({ hasText: "Question session" });
-    await expect(question).toBeVisible();
-    await expect(question.getByTestId("row-preview")).not.toBeEmpty();
-    await expect(question.getByTestId("row-where")).toBeHidden();
-    await expect(question).toHaveAttribute("href", `/code/${state.sessions.question}`);
+  test("a waiting row leads with its question and says where, at every density", async ({
+    page,
+    api,
+    state,
+  }) => {
+    const [pending] = await api(
+      "GET",
+      `/api/interactions?sessionId=${state.sessions.question}&state=pending`,
+    );
+    for (const density of ["compact", "comfortable"]) {
+      await densityPrefs(page, { density, densityFit: false });
+      await page.goto("/code");
+      const question = rowOf(page.getByTestId("navigator"), state.sessions.question);
+      await expect(question.getByTestId("session-title")).toHaveText("Pick a fruit");
+      await expect(question).toContainText("Question session");
+      await expect(question).toContainText(state.hostName);
+      // One tap opens the request itself, not only its session.
+      await expect(question).toHaveAttribute(
+        "href",
+        `/code/${state.sessions.question}?interaction=${pending.id}`,
+      );
+    }
   });
 
   test("a short list uses the roomiest density that fits", async ({ page }) => {
@@ -522,10 +477,8 @@ test.describe("Sessions navigator header", () => {
     await page.setViewportSize({ width: page.viewportSize()!.width, height: 1600 });
     await page.goto("/code");
     const nav = page.getByTestId("navigator");
-    await nav
-      .getByRole("radiogroup", { name: "Session filter" })
-      .getByRole("radio", { name: /^Needs input/ })
-      .click();
+    await expect(nav.getByTestId("session-row").first()).toBeVisible();
+    await choose(page, "Needs you");
     await expect(nav.locator("[data-list-density]")).toHaveAttribute(
       "data-list-density",
       "comfortable",
@@ -566,7 +519,7 @@ test.describe("Sessions navigator header", () => {
     await expect(nav.getByText("No active projects", { exact: true })).toBeVisible();
     // A phone's New session is the tab bar's button beside the list.
     await expect((phone ? page : nav).getByTestId("new-session")).toBeDisabled();
-    await expect(nav.getByTestId("navigator-filters")).toHaveCount(0);
+    await expect(nav.getByTestId("session-filters")).toHaveCount(0);
     if (!phone) {
       const sep = page.getByRole("separator", { name: "Resize navigator" });
       await sep.focus();

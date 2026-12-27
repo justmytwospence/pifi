@@ -14,7 +14,7 @@ import type { Page } from "@playwright/test";
 import { fixtureRepository } from "../../test-fixtures/dist/index.js";
 import { seedCatalogProject } from "./fixtures/catalog";
 import type { E2EState } from "./state";
-import { type Api, test as base, createSession, expect, poll, uid, viewportOf } from "./support";
+import { type Api, test as base, createSession, expect, poll, uid } from "./support";
 
 const REPOSITORY = "pifi-e2e/fixture";
 const ISSUE_URL = `https://github.com/${REPOSITORY}/issues/17`;
@@ -133,12 +133,20 @@ async function session(api: Api, fixture: Isolated) {
 const card = (page: Page, id: string) => page.locator(`[data-task-id="${id}"]`);
 const panel = (page: Page) => page.getByRole("region", { name: "Pull request", exact: true });
 
-async function selectInspector(page: Page, mobile: boolean, tab: "PR" | "Details") {
-  if (mobile) {
-    await page.getByRole("radio", { name: tab, exact: true }).click();
-    // Switching is a navigation: wait for it before counting polls.
-    await expect(page.getByRole("region", { name: tab, exact: true })).toBeVisible();
-  } else await page.getByTestId("inspector").getByRole("tab", { name: tab, exact: true }).click();
+/**
+ * Show another of the session's views from Tools, and wait for it before counting polls. `from`
+ * is the button that leads to the list: the header's, or Back on a phone's page.
+ */
+async function selectView(page: Page, name: "PR" | "Details", from: "Tools" | "Back" = "Tools") {
+  await page.getByRole("button", { name: from, exact: true }).click();
+  await page
+    .getByTestId("tools")
+    .getByRole("button", { name: new RegExp(`^${name}\\b`) })
+    .click();
+  await expect(page.getByTestId("inspector")).toHaveAttribute(
+    "data-view",
+    name === "PR" ? "pr" : "task",
+  );
 }
 
 async function visibility(page: Page, value: "hidden" | "visible") {
@@ -308,12 +316,12 @@ test.describe("phase three real-stack verification (model and GitHub are fake)",
     }
   });
 
-  test("PR drawer/tab reads real host gh, refreshes, polls only while selected and visible", async ({
+  test("PR view reads real host gh, refreshes, polls only while shown and visible", async ({
     page,
     api,
     isolated,
     isMobile,
-  }, info) => {
+  }) => {
     const id = await session(api, isolated);
     const refreshPath = `/api/workspaces/${isolated.state.workspaceId}/pr/refresh`;
     let refreshes = 0;
@@ -347,20 +355,25 @@ test.describe("phase three real-stack verification (model and GitHub are fake)",
     await visibility(page, "visible");
     await expect.poll(() => refreshes).toBe(hidden + 1);
     await expect(refresh).toBeEnabled();
-    await selectInspector(page, isMobile, "Details");
+    const view = page.getByTestId("inspector");
+    // The link opened the page over the chat: a phone's Tools is on the chat's bar.
+    const toChat = async () => {
+      await page.getByRole("button", { name: /^Back to chat/ }).click();
+      await expect(view).toHaveCount(0);
+    };
+    if (isMobile) await toChat();
+    await selectView(page, "Details");
     const unselected = refreshes;
     await page.clock.fastForward(180_000);
     expect(refreshes).toBe(unselected);
-    await selectInspector(page, isMobile, "PR");
+    await selectView(page, "PR", isMobile ? "Back" : "Tools");
     await expect.poll(() => refreshes).toBe(unselected + 1);
     await expect(refresh).toBeEnabled();
-    if (isMobile) await page.getByRole("button", { name: /^Back to chat/ }).click();
-    else if (viewportOf(info) === "compact")
-      await page
-        .getByRole("dialog", { name: "Inspector", exact: true })
-        .getByRole("button", { name: "Close", exact: true })
-        .click();
-    else await page.getByRole("button", { name: "Hide inspector", exact: true }).click();
+    if (isMobile) {
+      await page.getByRole("button", { name: "Back", exact: true }).click();
+      await toChat();
+    } else await page.getByRole("button", { name: "Close Pull request", exact: true }).click();
+    await expect(view).toHaveCount(0);
     const closed = refreshes;
     await page.clock.fastForward(180_000);
     expect(refreshes).toBe(closed);

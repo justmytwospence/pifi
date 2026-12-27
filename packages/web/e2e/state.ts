@@ -10,11 +10,26 @@ export interface E2EState {
   adminToken: string;
   root: string;
   repoPath: string;
+  /** The RPC host and its main checkout: the existing specs' sessions and tasks run there. */
   hostId: string;
   hostName: string;
   projectId: string;
   projectName: string;
   workspaceId: string;
+  /** The branch checked out in a linked worktree on both hosts. */
+  releaseBranch: string;
+  /** The RPC host's worktree on `releaseBranch`; no spec starts another session in it. */
+  rpcRelease: ReleaseWorktree;
+  /** The interactive host (Pi in a PTY holder): the project's default. */
+  pty: {
+    hostId: string;
+    hostName: string;
+    repoPath: string;
+    checkoutId: string;
+    release: ReleaseWorktree;
+    /** What fixtures/portable-extension.js was answered, one JSON object per line. */
+    outcomesFile: string;
+  };
   sessions: {
     /** Long transcript with a tool card; idle. */
     long: string;
@@ -35,6 +50,14 @@ export interface E2EState {
   automationId: string;
   /** Paths changed in the main checkout (the Changes inspector lists them). */
   changedFiles: string[];
+}
+
+/** A host's worktree on the shared branch and the session seeded in it. */
+export interface ReleaseWorktree {
+  workspaceId: string;
+  path: string;
+  sessionId: string;
+  title: string;
 }
 
 export function readState(): E2EState {

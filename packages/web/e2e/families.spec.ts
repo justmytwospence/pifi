@@ -75,17 +75,21 @@ test.describe("sessions that start sessions", () => {
     // Header: the session it started needs the user (which outranks "Waiting on" at this width).
     await expect(page.getByTestId("child-needs-input")).toContainText("needs you");
 
-    // Session list: the starter says it waits. The started session needs input, so it sits in
-    // another group than its starter, and the started arrow shows only under the starter.
-    const rows = page.getByTestId("navigator").getByTestId("session-row");
+    // Session list: the starter says it waits. The started session needs input, so it leads
+    // under Needs you, and the started arrow shows only under the starter.
+    const row = (id: string) =>
+      page.getByTestId("navigator").locator(`[data-testid="session-row"][href^="/code/${id}"]`);
+    await expect(row(starter).getByTestId("row-waiting")).toContainText("waiting on 1");
     await expect(
-      rows.filter({ hasText: "Long transcript session" }).getByTestId("row-waiting"),
-    ).toContainText("waiting on 1");
-    await expect(
-      rows.filter({ hasText: "Question session" }).getByTestId("row-started"),
-    ).toHaveCount(0);
+      page
+        .getByTestId("session-group")
+        .filter({ has: page.getByRole("heading", { name: "Needs you", exact: true }) })
+        .getByTestId("session-row")
+        .first(),
+    ).toHaveAttribute("href", new RegExp(`^/code/${started}\\?interaction=`));
+    await expect(row(started).getByTestId("row-started")).toHaveCount(0);
 
-    // Inspector: a peek at the started session and a way to answer it from here.
+    // Sessions: a peek at the started session and a way to answer it from here.
     const panel = page.getByTestId("family-panel");
     await expect(panel).toBeVisible();
     const child = panel.getByTestId("family-child");
@@ -94,13 +98,15 @@ test.describe("sessions that start sessions", () => {
     await expect(child.getByRole("link", { name: "Needs your input" })).toBeVisible();
     await page.screenshot({ path: info.outputPath("starter.png") });
 
-    // The started session says who started it.
+    // The started session's menu leads back to who started it.
     await child.getByRole("link").first().click();
     await expect(page).toHaveURL(new RegExp(`/code/${started}`));
-    await expect(page.getByTestId("started-by-session")).toContainText(
-      "Started by Long transcript session",
-    );
+    await page.getByRole("button", { name: "Session menu" }).click();
+    const back = page.getByRole("menuitem", { name: "Started by Long transcript session" });
+    await expect(back).toBeVisible();
     await page.screenshot({ path: info.outputPath("started.png") });
+    await back.click();
+    await expect(page).toHaveURL(new RegExp(`/code/${starter}$`));
   });
 
   test("its question is shown as blocking the starter, and the Board lists it", async ({
@@ -112,7 +118,7 @@ test.describe("sessions that start sessions", () => {
     await expect(page.getByTestId("attention-blocking").first()).toContainText(
       "blocking Long transcript session",
     );
-    await page.screenshot({ path: info.outputPath("attention.png") });
+    await page.screenshot({ path: info.outputPath("activity.png") });
 
     await page.goto("/board");
     await expect(page.getByTestId("card-started-row").first()).toBeVisible();
@@ -122,66 +128,70 @@ test.describe("sessions that start sessions", () => {
     await page.screenshot({ path: info.outputPath("board.png") });
   });
 
-  test("three family pills stay inside a narrow conversation header", async ({
-    page,
-    state,
-  }, info) => {
+  test("family pills stay inside a narrow conversation header", async ({ page, state }, info) => {
     // Started by another session, waiting on the question session, which needs the user.
     await family(page, state.sessions.long, state.sessions.question, "ses_e2e_not_synced");
-    await page.goto(`/code/${state.sessions.long}`);
-    await expect(page.getByTestId("inspector")).toBeVisible();
-    // The widest inspector leaves the narrowest conversation column.
-    const separator = page.getByRole("separator", { name: "Resize inspector" });
+    await page.goto(`/code/${state.sessions.long}?tab=sessions`);
+    await expect(page.getByTestId("family-panel")).toBeVisible();
+    // The widest view beside the chat leaves the narrowest conversation column.
+    const separator = page.getByRole("separator", { name: "Resize tools" });
     await separator.focus();
     await page.keyboard.press("End");
     const meta = page.getByTestId("session-meta");
     const header = page.locator("header").filter({ has: meta });
     const title = header.getByRole("heading", { level: 1 });
+    const tools = header.getByRole("button", { name: /^Changes\b/ });
     await expect(header.getByTestId("child-needs-input")).toBeVisible();
     // Wider windows widen the column through the sizes where the pills must give up room.
     for (const width of [1440, 1520, 1600, 1680]) {
       await page.setViewportSize({ width, height: 900 });
       await expect(title).toBeVisible();
       const box = (await header.boundingBox())!;
+      const actionsBox = (await tools.boundingBox())!;
       const metaBox = (await meta.boundingBox())!;
-      // Nothing spills out of the header or over the facts at its end, and the title keeps room.
+      // Nothing spills out of the header or over the actions at its end, and the title keeps room.
       expect(await header.evaluate((n) => n.scrollWidth <= n.clientWidth)).toBe(true);
-      for (const id of ["started-by-session", "waiting-on", "child-needs-input"]) {
+      expect(metaBox.x + metaBox.width).toBeLessThanOrEqual(actionsBox.x + 1);
+      for (const id of ["waiting-on", "child-needs-input"]) {
         const pill = header.getByTestId(id);
-        if (!(await pill.isVisible())) continue;
+        await expect(pill).toBeVisible();
         const b = (await pill.boundingBox())!;
         expect(b.x, `${id} at ${width}`).toBeGreaterThanOrEqual(box.x);
-        expect(b.x + b.width, `${id} at ${width}`).toBeLessThanOrEqual(metaBox.x + 1);
+        expect(b.x + b.width, `${id} at ${width}`).toBeLessThanOrEqual(actionsBox.x + 1);
       }
       expect((await title.boundingBox())!.width).toBeGreaterThanOrEqual(48);
       await page.screenshot({ path: info.outputPath(`header-${width}.png`) });
     }
   });
 
-  test("every inspector tab stays reachable when the strip is full", async ({ page, state }) => {
+  test("every view stays reachable when Tools is narrow and short", async ({ page, state }) => {
     await family(page, state.sessions.long, state.sessions.question);
-    await page.goto(`/code/${state.sessions.long}`);
+    // Room for a view beside the chat, but not for the whole list at once.
+    await page.setViewportSize({ width: 1440, height: 480 });
+    await page.goto(`/code/${state.sessions.long}?tab=tools`);
     const inspector = page.getByTestId("inspector");
-    await expect(inspector).toBeVisible();
-    // The narrowest inspector, with the Sessions tab the last of a full strip.
-    const separator = page.getByRole("separator", { name: "Resize inspector" });
+    const tools = inspector.getByTestId("tools");
+    await expect(tools).toBeVisible();
+    const separator = page.getByRole("separator", { name: "Resize tools" });
     await separator.focus();
     await page.keyboard.press("Home");
-    const list = inspector.getByRole("tablist", { name: "Inspector" });
-    const sessions = list.getByRole("tab", { name: "Sessions" });
-    await expect(sessions).toBeAttached();
-    expect(await list.evaluate((n) => n.scrollWidth > n.clientWidth)).toBe(true);
-    // The strip says it goes on, and a wheel or trackpad over it moves it sideways.
-    await expect(list).toHaveAttribute("data-overflow-end", "true");
-    await list.hover();
-    await page.mouse.wheel(0, 400);
+    const scroller = inspector.locator("[data-scroll-root]").filter({ has: tools });
+    expect(await scroller.evaluate((n) => n.scrollHeight > n.clientHeight)).toBe(true);
+    expect(await scroller.evaluate((n) => n.scrollWidth <= n.clientWidth)).toBe(true);
+    // A family is running work: its view is in the first group, whole.
+    const sessions = tools
+      .getByRole("region", { name: "Running work", exact: true })
+      .getByRole("button", { name: /^Sessions\b/ });
     await expect(sessions).toBeInViewport({ ratio: 1 });
-    await expect(list).not.toHaveAttribute("data-overflow-end", "true");
-    await expect(list).toHaveAttribute("data-overflow-start", "true");
+    // A wheel over the list reaches its end, and a search reaches anything without one.
+    const last = tools.getByRole("button", { name: /^Session info\b/ });
+    await tools.hover();
+    await page.mouse.wheel(0, 2000);
+    await expect(last).toBeInViewport({ ratio: 1 });
+    const search = tools.getByRole("searchbox", { name: "Search tools" });
+    await search.fill("subagents");
+    await expect(last).toHaveCount(0);
     await sessions.click();
     await expect(page.getByTestId("family-panel")).toBeVisible();
-    // Selecting a tab brings it into view whichever way it was chosen.
-    await list.getByRole("tab", { name: "Changes" }).click();
-    await expect(list.getByRole("tab", { name: "Changes" })).toBeInViewport({ ratio: 1 });
   });
 });

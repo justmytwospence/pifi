@@ -19,13 +19,16 @@ async function settled(page: Page) {
 }
 
 test.describe("shared behavior", () => {
-  test("no page scrolls horizontally", { tag: "@smoke" }, async ({ page, signIn, state }, info) => {
+  test("no page scrolls horizontally", { tag: "@smoke" }, async ({ page, signIn, state }) => {
     await signIn();
     const paths = [
       "/code",
       `/code/${state.sessions.long}`,
       `/code/${state.sessions.question}`,
       `/code/${state.runningSessionId}`,
+      "/projects",
+      `/projects/${state.projectId}`,
+      `/projects/${state.projectId}/worktrees/${state.rpcRelease.workspaceId}`,
       "/board",
       "/tasks",
       `/tasks/${state.tasks.review}`,
@@ -45,7 +48,7 @@ test.describe("shared behavior", () => {
       "/settings/adapters",
       "/settings/notifications",
       "/settings/diagnostics",
-      ...(isMobile(info) ? ["/more"] : []),
+      "/more",
     ];
     const failures: string[] = [];
     for (const path of paths) {
@@ -218,23 +221,36 @@ test.describe("shared behavior", () => {
     }
   });
 
-  test("the expanded rail pushes the content", async ({ page, signIn }, info) => {
+  test("the rail is Sessions, Projects and More at one width, each labeled", async ({
+    page,
+    signIn,
+  }, info) => {
     test.skip(viewportOf(info) === "mobile", "The rail is not shown on mobile");
     await signIn();
-    await page.goto("/board");
+    // A rail left expanded by an older version is the same narrow one.
+    await page.addInitScript(() => {
+      const saved = JSON.parse(localStorage.getItem("pifi:prefs") ?? '{"state":{},"version":3}');
+      saved.state.railExpanded = true;
+      localStorage.setItem("pifi:prefs", JSON.stringify(saved));
+    });
+    await page.goto("/projects");
     await settled(page);
+    const rail = page.getByRole("navigation", { name: "Primary" });
     const mainX = async () => (await page.locator("#main").boundingBox())!.x;
     const before = await mainX();
-    await page.getByRole("button", { name: "Expand navigation labels" }).click();
-    await expect.poll(mainX).toBeGreaterThan(before + 134);
-    expect(Math.abs((await mainX()) - before - 136)).toBeLessThanOrEqual(2);
-    await page.locator("#main").click({ position: { x: 5, y: 5 } });
-    await expect(page.getByRole("button", { name: "Collapse navigation labels" })).toHaveAttribute(
-      "aria-expanded",
-      "true",
-    );
-    await page.getByRole("button", { name: "Collapse navigation labels" }).click();
-    await expect.poll(mainX).toBe(before);
+    expect(before).toBeLessThanOrEqual(80);
+    const items = rail.getByRole("listitem").getByRole("link");
+    await expect(items).toHaveCount(3);
+    for (const [i, label] of ["Sessions", "Projects", "More"].entries()) {
+      await expect(items.nth(i).getByText(label, { exact: true })).toBeVisible();
+    }
+    await expect(rail.getByRole("button", { name: /navigation labels/ })).toHaveCount(0);
+    await expect(items.nth(1)).toHaveAttribute("aria-current", "page");
+    // More stands for the pages under it.
+    await page.goto("/board");
+    await settled(page);
+    await expect(items.nth(2)).toHaveAttribute("aria-current", "page");
+    expect(await mainX()).toBe(before);
   });
 
   test("a failed route chunk reloads the page once", async ({ page, signIn }, info) => {
@@ -242,6 +258,8 @@ test.describe("shared behavior", () => {
     await signIn();
     await page.goto("/code");
     await settled(page);
+    // Projects is fetched ahead in idle time; the chunk to lose is the one More asks for.
+    await page.waitForLoadState("networkidle");
     await page.evaluate(() => {
       (window as unknown as { __m: number }).__m = 1;
     });
@@ -253,9 +271,10 @@ test.describe("shared behavior", () => {
     });
     await page
       .getByRole("navigation", { name: "Primary" })
-      .getByRole("link", { name: "Queue" })
+      .getByRole("link", { name: "More" })
       .click();
-    await expect(page.getByRole("heading", { name: "Queue", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "More", exact: true })).toBeVisible();
+    expect(aborted).toBe(true);
     expect(await page.evaluate(() => (window as unknown as { __m?: number }).__m)).toBeUndefined();
   });
 
@@ -271,12 +290,20 @@ test.describe("shared behavior", () => {
     await box.blur();
     if (isMobile(info)) await page.getByRole("link", { name: "Back to sessions" }).click();
     const nav = page.getByRole("navigation", { name: "Primary" });
-    await nav.getByRole("link", { name: "Board" }).click();
+    await nav.getByRole("link", { name: "More" }).click();
+    await page
+      .getByRole("main")
+      .getByRole("link", { name: /^Board\b/ })
+      .click();
     await expect(page.getByTestId("workboard")).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(/\/more$/);
     await page.goBack();
     // Back replaced the session with the list, so reopen the session from it.
     if (isMobile(info)) {
-      await page.getByTestId("session-row").filter({ hasText: "Long transcript session" }).click();
+      await page
+        .locator(`[data-testid="session-row"][href="/code/${state.sessions.long}"]`)
+        .click();
     }
     await expect(page.getByLabel("Message to Pi")).toHaveValue(draft);
 
@@ -284,7 +311,7 @@ test.describe("shared behavior", () => {
     await expect(page.getByLabel("Message to Pi")).toHaveValue(draft);
 
     // Another session has its own (empty) draft.
-    await page.goto(`/code/${state.sessions.question}`);
+    await page.goto(`/code/${state.rpcRelease.sessionId}`);
     await expect(page.getByLabel("Message to Pi")).toHaveValue("");
     await page.goto(`/code/${state.sessions.long}`);
     await expect(page.getByLabel("Message to Pi")).toHaveValue(draft);
@@ -483,7 +510,7 @@ test.describe("shared behavior", () => {
     ).toBeVisible();
   });
 
-  test("attention: Dismiss moves an item from Open to Dismissed", async ({
+  test("Activity: Dismiss moves an item from Open to Dismissed", async ({
     page,
     signIn,
     api,
@@ -491,14 +518,18 @@ test.describe("shared behavior", () => {
   }, info) => {
     await signIn();
     const title = `Dismiss me ${uid(info)}`;
-    await createSession(
+    const id = await createSession(
       api,
       state,
       title,
       "ASK-FRUIT please",
       (s) => s.runtime === "waiting_input",
     );
+    const requestOf = async (sessionId: string) =>
+      (await api<any[]>("GET", `/api/interactions?sessionId=${sessionId}`))[0];
+    const request = await requestOf(id);
     await page.goto("/attention");
+    await expect(page.getByRole("heading", { name: "Activity", exact: true })).toBeVisible();
     const show = page.getByRole("radiogroup", { name: "Show" });
     await expect(show.getByRole("radio", { name: "Open" })).toHaveAttribute("aria-checked", "true");
     await expect(
@@ -508,8 +539,15 @@ test.describe("shared behavior", () => {
     await rows.first().click();
     const item = page.getByRole("article").filter({ hasText: title }).first();
     await expect(item).toBeVisible();
+    // The request is answered in its session: here is the way to it, not a second form.
+    await expect(item.getByRole("link", { name: "Answer in session" })).toHaveAttribute(
+      "href",
+      `/code/${id}?interaction=${request.id}`,
+    );
+    await expect(item.getByRole("radio")).toHaveCount(0);
     await item.getByRole("button", { name: "Dismiss" }).click();
     await expect(rows).toHaveCount(0);
+    await expect.poll(async () => (await requestOf(id)).state).toBe("pending");
     // On the phone the next item takes its place in the sheet; close it to see the list.
     if (isMobile(info)) await page.getByRole("button", { name: "Close" }).click();
     await show.getByRole("radio", { name: "Dismissed" }).click();

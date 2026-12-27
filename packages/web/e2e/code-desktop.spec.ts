@@ -1,5 +1,5 @@
-import type { Page, Request } from "@playwright/test";
-import { launcherFixture, launcherSourceId } from "./launcher-fixture";
+import type { Locator, Page, Request } from "@playwright/test";
+import { launcherFixture } from "./launcher-fixture";
 import { createSession, expect, poll, test, uid, viewportOf } from "./support";
 
 test.skip(({ isMobile }) => isMobile, "Desktop and compact coding view only");
@@ -16,9 +16,7 @@ function promptRequests(page: Page, sessionId: string): Request[] {
 }
 
 async function width(page: Page, testId: string): Promise<number> {
-  // The inspector pane's width includes its 1 px border (the wrapper around the testid).
-  const el = page.getByTestId(testId);
-  const box = await (testId === "inspector" ? el.locator("..") : el).boundingBox();
+  const box = await page.getByTestId(testId).boundingBox();
   if (!box) throw new Error(`${testId} is not visible`);
   return Math.round(box.width);
 }
@@ -34,24 +32,60 @@ async function dragBy(page: Page, name: string, dx: number) {
   await page.mouse.up();
 }
 
-/** Open the inspector: a pane on desktop (default open), a drawer on compact. */
-async function openInspector(page: Page, compact: boolean) {
-  if (compact) await page.getByRole("button", { name: "Show inspector" }).click();
-  await expect(page.getByTestId("inspector")).toBeVisible();
+/** The session header's Changes: beside the chat on desktop, a drawer over it on compact. */
+async function openChanges(page: Page): Promise<Locator> {
+  await page
+    .getByRole("button", { name: /^Changes\b/ })
+    .first()
+    .click();
+  const view = page.getByTestId("inspector");
+  await expect(view).toHaveAttribute("data-view", "changes");
+  await expect(view).toBeVisible();
+  return view;
 }
+
+/** One of the session's views or actions, from the header's Tools list. */
+async function openTool(page: Page, name: string): Promise<Locator> {
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
+  await page
+    .getByTestId("tools")
+    .getByRole("button", { name: new RegExp(`^${name}\\b`) })
+    .click();
+  return page.getByTestId("inspector");
+}
+
+/** Model, effort, context and trackers are behind the composer's one summary. */
+async function openActivity(page: Page): Promise<Locator> {
+  const composer = page.getByTestId("composer");
+  await composer.getByRole("button", { name: /^Activity/ }).click();
+  await expect(composer.getByTestId("activity-detail")).toBeVisible();
+  return composer;
+}
+
+/** Pick from the session list's host and scope menu. */
+async function chooseInList(page: Page, name: string) {
+  await page.getByTestId("host-filter").click();
+  await page.getByRole("menuitemradio", { name, exact: true }).first().click();
+}
+
+/** A session's row in the list, whatever its link opens in the session. */
+const rowOf = (page: Page, id: string) =>
+  page.getByTestId("navigator").locator(`[data-testid="session-row"][href^="/code/${id}"]`);
 
 test.describe("desktop coding view", () => {
   test.beforeEach(async ({ signIn }) => {
     await signIn();
   });
 
-  test("navigator is 264 px by default and clamps to 220-360", async ({ page, state }, info) => {
+  test("navigator is 320 px by default and clamps to 220-360", async ({ page, state }, info) => {
+    // Compact has less room: its widest list is also its default.
     const max = viewportOf(info) === "compact" ? 300 : 360;
+    const initial = Math.min(320, max);
     await page.goto(`/code/${state.sessions.long}`);
     await expect(page.getByTestId("conversation")).toBeVisible();
     const sep = page.getByRole("separator", { name: "Resize navigator" });
-    expect(await width(page, "navigator")).toBe(264);
-    await expect(sep).toHaveAttribute("aria-valuenow", "264");
+    expect(await width(page, "navigator")).toBe(initial);
+    await expect(sep).toHaveAttribute("aria-valuenow", String(initial));
 
     await dragBy(page, "Resize navigator", 500);
     expect(await width(page, "navigator")).toBe(max);
@@ -67,11 +101,11 @@ test.describe("desktop coding view", () => {
     await page.keyboard.press("Home");
     await expect(sep).toHaveAttribute("aria-valuenow", "220");
     await page.keyboard.press("Enter");
-    await expect(sep).toHaveAttribute("aria-valuenow", "264");
-    expect(await width(page, "navigator")).toBe(264);
+    await expect(sep).toHaveAttribute("aria-valuenow", String(initial));
+    expect(await width(page, "navigator")).toBe(initial);
 
     // The size is remembered per device.
-    await dragBy(page, "Resize navigator", 40);
+    await dragBy(page, "Resize navigator", -40);
     const remembered = await width(page, "navigator");
     await page.reload();
     await expect(page.getByTestId("navigator")).toBeVisible();
@@ -80,19 +114,22 @@ test.describe("desktop coding view", () => {
     // The conversation keeps at least 420 px.
     expect(await width(page, "conversation")).toBeGreaterThanOrEqual(420);
 
+    // Nothing is beside the chat until it is asked for.
+    await expect(page.getByTestId("session-reader")).toHaveCount(0);
+    await openChanges(page);
+    const tools = page.getByRole("separator", { name: "Resize tools" });
     if (viewportOf(info) === "desktop") {
-      const insp = page.getByRole("separator", { name: "Resize inspector" });
-      expect(await width(page, "inspector")).toBe(380);
-      await insp.focus();
+      expect(await width(page, "session-reader")).toBe(380);
+      await tools.focus();
       await page.keyboard.press("End");
-      await expect(insp).toHaveAttribute("aria-valuenow", "600");
-      expect(await width(page, "inspector")).toBe(600);
+      await expect(tools).toHaveAttribute("aria-valuenow", "600");
+      expect(await width(page, "session-reader")).toBe(600);
       await page.keyboard.press("Home");
-      expect(await width(page, "inspector")).toBe(320);
+      expect(await width(page, "session-reader")).toBe(320);
       expect(await width(page, "conversation")).toBeGreaterThanOrEqual(420);
     } else {
-      // Compact: no three-pane squeeze; the inspector is not a pane.
-      await expect(page.getByRole("separator", { name: "Resize inspector" })).toHaveCount(0);
+      // Compact: no three-pane squeeze; it is a drawer over the chat, not a pane.
+      await expect(tools).toHaveCount(0);
     }
   });
 
@@ -104,50 +141,39 @@ test.describe("desktop coding view", () => {
     await expect(page.getByTestId("conversation")).toBeVisible();
     const navigator = page.getByTestId("navigator");
     const conversation = page.getByTestId("conversation");
-    const inspector = page.getByTestId("inspector");
-    if (viewportOf(info) === "desktop") {
-      const navBox = await navigator.boundingBox();
-      const convBox = await conversation.locator("..").boundingBox();
-      const inspBox = await inspector.locator("..").boundingBox();
-      expect(navBox).not.toBeNull();
-      expect(convBox).not.toBeNull();
-      expect(inspBox).not.toBeNull();
-      expect(Math.round(convBox!.x - navBox!.x - navBox!.width)).toBe(6);
-      expect(Math.round(inspBox!.x - convBox!.x - convBox!.width)).toBe(6);
-      expect(Math.abs(navBox!.y - convBox!.y)).toBeLessThanOrEqual(1);
-      expect(Math.abs(convBox!.y - inspBox!.y)).toBeLessThanOrEqual(1);
+    const desktop = viewportOf(info) === "desktop";
+    if (desktop) {
+      await openChanges(page);
+      const navBox = (await navigator.boundingBox())!;
+      const convBox = (await conversation.boundingBox())!;
+      const readerBox = (await page.getByTestId("session-reader").boundingBox())!;
+      expect(Math.round(convBox.x - navBox.x - navBox.width)).toBe(6);
+      expect(Math.round(readerBox.x - convBox.x - convBox.width)).toBe(6);
+      expect(Math.abs(navBox.y - convBox.y)).toBeLessThanOrEqual(1);
     }
 
     const card = page.getByTestId("composer-card");
-    const footer = page.getByTestId("status-footer");
     await expect(card).toBeVisible();
-    await expect(footer).toHaveCount(1);
-    if (viewportOf(info) === "desktop") {
-      await expect(card.getByTestId("status-footer")).toBeVisible();
-      expect(await card.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-    } else {
-      await expect(card.getByTestId("status-footer")).toHaveCount(0);
-      await expect(footer).toBeVisible();
-    }
-    const context = page.getByTestId("composer").getByRole("button", { name: /^Context/ });
+    expect(await card.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    // At rest the settings are one summary; opened, they fit the same column.
+    const composer = page.getByTestId("composer");
+    const context = composer.getByRole("button", { name: /^Context/ });
+    await expect(context).toHaveCount(0);
+    await openActivity(page);
     await expect(context).toBeVisible();
     await context.click();
     await expect(page.getByRole("heading", { name: "Context" })).toBeVisible();
+    await page.keyboard.press("Escape");
 
-    if (viewportOf(info) === "desktop") {
+    if (desktop) {
       await page.setViewportSize({ width: 1200, height: 900 });
-      for (const name of ["Resize navigator", "Resize inspector"]) {
-        const separator = page.getByRole("separator", { name });
-        await separator.focus();
-        await page.keyboard.press("End");
-      }
+      const separator = page.getByRole("separator", { name: "Resize navigator" });
+      await separator.focus();
+      await page.keyboard.press("End");
       await expect.poll(() => width(page, "conversation")).toBeGreaterThanOrEqual(420);
-      expect(await card.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-    } else {
-      await expect(footer).toBeVisible();
-      await expect(card.getByTestId("status-footer")).toHaveCount(0);
-      await expect(page.getByRole("separator", { name: "Resize inspector" })).toHaveCount(0);
     }
+    expect(await card.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    expect(await composer.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   });
 
   test("long session titles do not overlap header controls @smoke", async ({
@@ -155,13 +181,15 @@ test.describe("desktop coding view", () => {
     state,
     api,
   }, info) => {
-    // A session alone in its checkout is named for the project and branch, so the branch is long
-    // (but short enough for Pi's session directory, which is named after the worktree path).
+    // The branch is long too (but short enough for Pi's session directory, which is named after
+    // the worktree path): the line under the title must give way as the title does.
     const branch = `header-${uid(info)}-${"a-long-branch-name-with-plenty-of-words-".repeat(2)}end`;
+    const title = `Header ${"a long session title with plenty of words ".repeat(4)}${branch}`;
     const opened = await api("POST", "/api/branches/open", {
       projectId: state.projectId,
+      hostId: state.hostId,
       branch,
-      title: `Header ${branch}`,
+      title: title.slice(0, 200),
     });
     const id: string = opened.session.id;
     await poll("the header branch session", async () => {
@@ -169,19 +197,20 @@ test.describe("desktop coding view", () => {
       return session.workspaceId && session.runtime === "idle";
     });
     await page.goto(`/code/${id}`);
-    const heading = page.getByRole("heading", { name: `${state.projectName} · ${branch}` });
+    const heading = page.getByRole("heading", { name: /^Header a long session title/ });
     await expect(heading).toBeVisible();
-    const header = heading.locator("../..");
-    await expect(
-      header.getByRole("button", { name: "Conversation tree", exact: true }),
-    ).toBeVisible();
+    const header = page.locator("header").filter({ has: heading });
+    // State, repository, branch and host are said once, under the title.
+    await expect(header.getByTestId("session-meta")).toContainText(
+      `${state.projectName} · ${branch} · ${state.hostName}`,
+    );
 
     for (const viewport of [
       { width: 1440, height: 900 },
       { width: 1024, height: 768 },
     ]) {
       await page.setViewportSize(viewport);
-      // Every title/state pill must stay inside its flex group, not paint over the tree or menu.
+      // Every title/state pill must stay inside its flex group, not paint over the actions.
       await expect
         .poll(() =>
           heading.locator("..").evaluate((group) => {
@@ -195,39 +224,50 @@ test.describe("desktop coding view", () => {
         .toBe(true);
       const titleBox = (await heading.boundingBox())!;
       expect(await heading.evaluate((el) => el.scrollWidth)).toBeGreaterThan(titleBox.width);
+      for (const name of [/^Changes\b/, /^Tools$/, /^Session menu$/]) {
+        const action = (await header.getByRole("button", { name }).boundingBox())!;
+        expect(action.x).toBeGreaterThanOrEqual(titleBox.x + titleBox.width);
+        expect(action.x + action.width).toBeLessThanOrEqual(viewport.width);
+      }
       await header.getByRole("button", { name: "Session menu", exact: true }).click();
       await expect(page.getByRole("menu", { name: "Session menu", exact: true })).toBeVisible();
       await page.keyboard.press("Escape");
     }
   });
 
-  test("the inspector collapses", async ({ page, state }, info) => {
+  test("Changes opens on request and gives the chat its place back", async ({
+    page,
+    state,
+  }, info) => {
     await page.goto(`/code/${state.sessions.long}`);
     await expect(page.getByTestId("conversation")).toBeVisible();
+    const inspector = page.getByTestId("inspector");
+    await expect(inspector).toHaveCount(0);
+    const before = await width(page, "conversation");
+    const changes = page.getByRole("button", {
+      name: `Changes, ${state.changedFiles.length} files`,
+    });
+    await changes.click();
+    await expect(inspector.getByRole("list", { name: "Changed files" })).toBeVisible();
     if (viewportOf(info) === "desktop") {
-      await expect(page.getByTestId("inspector")).toBeVisible();
-      const before = await width(page, "conversation");
-      await page.getByRole("button", { name: "Hide inspector" }).click();
-      await expect(page.getByTestId("inspector")).toHaveCount(0);
-      expect(await width(page, "conversation")).toBeGreaterThan(before);
-      // Remembered across reloads.
-      await page.reload();
-      await expect(page.getByTestId("conversation")).toBeVisible();
-      await expect(page.getByTestId("inspector")).toHaveCount(0);
-      await page.getByRole("button", { name: "Show inspector" }).click();
-      await expect(page.getByTestId("inspector")).toBeVisible();
+      expect(await width(page, "conversation")).toBeLessThan(before);
+      await expect(page.getByTestId("composer")).toBeVisible();
+      await page.getByRole("button", { name: "Close Changes", exact: true }).click();
     } else {
-      // Compact: the inspector is a temporary drawer over the conversation.
-      await expect(page.getByTestId("inspector")).toHaveCount(0);
-      const toggle = page.getByRole("button", { name: "Show inspector" });
-      await toggle.click();
-      const drawer = page.getByRole("dialog", { name: "Inspector" });
+      // Compact: a temporary drawer over the conversation.
+      const drawer = page.getByRole("dialog", { name: "Changes" });
       await expect(drawer.getByTestId("inspector")).toBeVisible();
       await expect(drawer.locator(":focus")).toHaveCount(1);
       await page.keyboard.press("Escape");
       await expect(drawer).toHaveCount(0);
-      await expect(toggle).toBeFocused();
+      await expect(changes).toBeFocused();
     }
+    await expect(inspector).toHaveCount(0);
+    expect(await width(page, "conversation")).toBe(before);
+    // Opening a session again starts with the conversation.
+    await page.reload();
+    await expect(page.getByTestId("transcript")).toBeVisible();
+    await expect(inspector).toHaveCount(0);
   });
 
   test("Cmd+K opens the palette and jumps to a session", async ({ page, state, api }, info) => {
@@ -267,7 +307,7 @@ test.describe("desktop coding view", () => {
     }
     await search.fill("no-matching-command-xyz");
     await search.press("Control+n");
-    await expect(dialog.getByText("No matches.")).toBeVisible();
+    await expect(dialog.getByText("No results", { exact: true })).toBeVisible();
     await search.fill("Go to");
     await expect(options.first()).toHaveAttribute("aria-selected", "true");
     await search.press("Escape");
@@ -341,10 +381,7 @@ test.describe("desktop coding view", () => {
     await expect(transcript.getByTestId("work-row")).toHaveCount(1);
     expect(Math.abs((await paragraph.boundingBox())!.y - top)).toBeLessThan(2);
     await toggle("Expand output");
-    await page
-      .getByTestId("session-row")
-      .and(page.locator(`[href="/code/${other}"]`))
-      .click();
+    await rowOf(page, other).click();
     await expect(page.getByTestId("transcript").getByTestId("work-row")).toHaveCount(1);
   });
 
@@ -389,10 +426,15 @@ test.describe("desktop coding view", () => {
     await expect(transcript.getByText("Received: Another message while reading")).toBeInViewport();
   });
 
-  test("A pending question is docked above the composer", async ({ page, state }) => {
+  test("A pending question stands in for the composer until View conversation", async ({
+    page,
+    state,
+  }) => {
     await page.goto(`/code/${state.sessions.question}`);
     const dock = page.getByTestId("request-dock");
+    const composer = page.getByTestId("composer");
     await expect(dock).toContainText("Pick a fruit");
+    await expect(composer).toBeHidden();
     await expect(page.locator('[data-testid="session-status"][data-kind="answer"]')).toHaveCount(0);
     // The question is not in the transcript, so scrolling leaves it in place.
     const transcript = page.getByTestId("transcript");
@@ -403,8 +445,12 @@ test.describe("desktop coding view", () => {
       el.scrollTop = 0;
     });
     await expect(card).toBeInViewport();
-    // While Pi waits with an empty draft the round button stops the run; it is the only Stop.
-    const composer = page.getByTestId("composer");
+    // Minimized it is one strip: its title and the way back, no second set of answers.
+    await dock.getByRole("button", { name: "View conversation" }).click();
+    await expect(card).toHaveCount(0);
+    await expect(dock).toContainText("Pick a fruit");
+    await expect(dock.getByRole("button")).toHaveCount(1);
+    // With the composer back, its Stop is the only one.
     await expect(composer.getByRole("button", { name: "Stop" })).toBeVisible();
     await expect(
       page.getByTestId("conversation").getByRole("button", { name: "Stop" }),
@@ -413,16 +459,18 @@ test.describe("desktop coding view", () => {
     await box.fill("later");
     await expect(composer.getByRole("button", { name: "Queue message" })).toBeVisible();
     await expect(composer.getByRole("button", { name: "Stop" })).toBeVisible();
+    // Responding keeps the unsent message, and a half-made choice outlives reading the chat.
+    await dock.getByRole("button", { name: "Respond" }).click();
+    await expect(composer).toBeHidden();
+    await card.getByText("Apple", { exact: true }).click();
+    await expect(card.getByRole("radio", { name: "Apple" })).toBeChecked();
+    await dock.getByRole("button", { name: "View conversation" }).click();
+    await expect(box).toHaveValue("later");
     await box.fill("");
-    // Full screen replaces the transcript with the dock; exiting brings it back.
-    await dock.getByRole("button", { name: "Full screen" }).click();
-    await expect(dock).toHaveAttribute("data-size", "full");
-    await expect(transcript).toBeHidden();
-    await expect(page.getByTestId("composer-compact")).toBeVisible();
-    await dock.getByRole("button", { name: "Exit full screen" }).click();
-    await expect(transcript).toBeVisible();
-    await expect(page.getByTestId("composer-card")).toBeVisible();
-    await expect(page.getByTestId("composer-compact")).toHaveCount(0);
+    // The transcript points to the same request instead of holding a copy of it.
+    await transcript.getByTestId("interaction-link").getByRole("button").click();
+    await expect(card.getByRole("radio", { name: "Apple" })).toBeChecked();
+    await expect(page.getByTestId("interaction-card")).toHaveCount(1);
   });
 
   test("While Pi works, Send queues and the message is listed", async ({
@@ -439,11 +487,23 @@ test.describe("desktop coding view", () => {
     );
     const prompts = promptRequests(page, id);
     await page.goto(`/code/${id}`);
+    await page.getByRole("button", { name: "View conversation" }).click();
     const composer = page.getByTestId("composer");
     const box = page.getByLabel("Message to Pi");
     const text = `queued ${uid(info)}`;
     await expect(composer.getByRole("button", { name: "Stop" })).toBeVisible();
     await box.fill(text);
+    // Steer or Queue is chosen in sight, and Send is named for what it will do.
+    const modes = composer.getByRole("group", { name: "While Pi works" });
+    const send = composer.getByTestId("send");
+    await expect(modes.getByRole("button", { name: "Queue" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await modes.getByRole("button", { name: "Steer" }).click();
+    await expect(send).toHaveAccessibleName("Steer");
+    await modes.getByRole("button", { name: "Queue" }).click();
+    await expect(send).toHaveAccessibleName("Queue message");
     await composer.getByRole("button", { name: "Queue message" }).click();
     await expect.poll(() => prompts.length).toBe(1);
     expect(prompts[0]!.postDataJSON().mode).toBe("followUp");
@@ -491,10 +551,12 @@ test.describe("desktop coding view", () => {
     await expect(page.getByTestId("transcript").getByTestId("tool-row")).toHaveCount(0);
     await expect(dock.locator("kbd")).toHaveCount(3);
     // Keys count only outside a text field.
-    await page.getByLabel("Message to Pi").fill("13");
+    const search = page.getByRole("searchbox", { name: "Search sessions" });
+    await search.pressSequentially("13");
+    await expect(search).toHaveValue("13");
     await expect(dock.getByRole("checkbox", { name: /Cheese/ })).not.toBeChecked();
-    await page.getByLabel("Message to Pi").fill("");
-    await page.getByLabel("Message to Pi").blur();
+    await search.fill("");
+    await search.blur();
     await page.keyboard.press("1");
     await page.keyboard.press("3");
     await expect(dock.getByRole("checkbox", { name: /Cheese/ })).toBeChecked();
@@ -579,7 +641,7 @@ test.describe("desktop coding view", () => {
 
   test("model popover and slash picker list every command", async ({ page, state }) => {
     await page.goto(`/code/${state.sessions.long}`);
-    const composer = page.getByTestId("composer");
+    const composer = await openActivity(page);
     const modelButton = composer.getByRole("button", {
       name: /^Model: Mock 1/,
     });
@@ -641,7 +703,7 @@ test.describe("desktop coding view", () => {
   test("effort slider on a reasoning model", async ({ page, state, api }, info) => {
     const id = await createSession(api, state, `Effort ${uid(info)}`, "hello there");
     await page.goto(`/code/${id}`);
-    const composer = page.getByTestId("composer");
+    const composer = await openActivity(page);
     await composer.getByRole("button", { name: /^Model: / }).click();
     await page
       .getByRole("dialog", { name: "Model" })
@@ -675,8 +737,7 @@ test.describe("desktop coding view", () => {
     async ({ page, state }, info) => {
       test.skip(viewportOf(info) !== "desktop", "Desktop only");
       await page.goto(`/code/${state.sessions.long}`);
-      const inspector = page.getByTestId("inspector");
-      await inspector.getByRole("tab", { name: /Files/ }).click();
+      const inspector = await openTool(page, "Files");
       const tree = inspector.getByRole("tree", { name: "Workspace files" });
       const src = tree.getByRole("treeitem", { name: /^src/ });
       await expect(src.getByTitle("Contains changes")).toBeVisible();
@@ -701,7 +762,10 @@ test.describe("desktop coding view", () => {
         "aria-pressed",
         "true",
       );
-      // A second single click replaces the preview tab instead of adding one.
+      // One thing is read at a time: Back returns to the tree as it was left. A second single
+      // click replaces the preview tab instead of adding one.
+      await page.getByRole("button", { name: "Back in workspace" }).click();
+      await expect(wide).toBeVisible();
       await tree.getByRole("treeitem", { name: /^docs/ }).click();
       await tree.getByRole("treeitem", { name: /guide\.md/ }).click();
       await expect(viewer.getByRole("heading", { name: "Guide", exact: true })).toBeVisible();
@@ -719,8 +783,7 @@ test.describe("desktop coding view", () => {
   test("Files: go to file, changed only and breadcrumbs", async ({ page, state }, info) => {
     test.skip(viewportOf(info) !== "desktop", "Desktop only");
     await page.goto(`/code/${state.sessions.long}`);
-    const inspector = page.getByTestId("inspector");
-    await inspector.getByRole("tab", { name: /Files/ }).click();
+    const inspector = await openTool(page, "Files");
     const tree = inspector.getByRole("tree", { name: "Workspace files" });
     const filter = inspector.getByRole("searchbox", { name: "Filter files" });
     await filter.fill("wide");
@@ -739,7 +802,7 @@ test.describe("desktop coding view", () => {
     await expect(tree.getByRole("treeitem", { name: /src\/wide\.ts/ })).toBeVisible();
   });
 
-  test("inspector tabs keep their state and share one diff", async ({ page, state }, info) => {
+  test("the session's views keep their state and share one diff", async ({ page, state }, info) => {
     test.skip(viewportOf(info) !== "desktop", "Desktop only");
     const diffs: string[] = [];
     page.on("request", (r) => {
@@ -749,27 +812,31 @@ test.describe("desktop coding view", () => {
       }
     });
     await page.goto(`/code/${state.sessions.long}`);
-    const inspector = page.getByTestId("inspector");
-    await inspector.getByRole("tab", { name: /Files/ }).click();
+    await expect(page.getByTestId("transcript")).toBeVisible();
+    // Nothing reads the workspace before one of its views is asked for.
+    expect(diffs).toEqual([]);
+    const inspector = await openTool(page, "Files");
     const tree = inspector.getByRole("tree", { name: "Workspace files" });
     await tree.getByRole("treeitem", { name: /^src/ }).click();
     await tree.getByRole("treeitem", { name: /wide\.ts/ }).click();
     const viewer = page.getByTestId("document-view");
     await expect(viewer.getByRole("heading", { name: "wide.ts" })).toBeVisible();
-    await inspector.getByRole("tab", { name: /Changes/ }).click();
-    await inspector.getByRole("tab", { name: /Files/ }).click();
+    await openChanges(page);
+    const back = page.getByRole("button", { name: "Back in workspace" });
+    await back.click();
     await expect(viewer.getByRole("heading", { name: "wide.ts" })).toBeVisible();
+    await back.click();
+    await expect(tree.getByRole("treeitem", { name: /wide\.ts/ })).toBeVisible();
     expect(diffs).toHaveLength(1);
   });
 
   test(
-    "the History tab draws the graph and shows a commit",
+    "History draws the graph and shows a commit",
     { tag: "@smoke" },
     async ({ page, state }, info) => {
       test.skip(viewportOf(info) !== "desktop", "Desktop only");
       await page.goto(`/code/${state.sessions.long}`);
-      const inspector = page.getByTestId("inspector");
-      await inspector.getByRole("tab", { name: /History/ }).click();
+      const inspector = await openTool(page, "History");
       const list = inspector.getByRole("list", { name: "Commit graph" });
       const rows = list.getByRole("button");
       await expect(rows.first()).toBeVisible();
@@ -791,8 +858,7 @@ test.describe("desktop coding view", () => {
   test("Changes switches between all and uncommitted work", async ({ page, state }, info) => {
     test.skip(viewportOf(info) !== "desktop", "Desktop only");
     await page.goto(`/code/${state.sessions.long}`);
-    const inspector = page.getByTestId("inspector");
-    await inspector.getByRole("tab", { name: /Changes/ }).click();
+    const inspector = await openChanges(page);
     const scope = inspector.getByRole("radiogroup", { name: "Changes scope" });
     await scope.getByRole("radio", { name: /^Uncommitted/ }).click();
     await expect(inspector.getByRole("heading", { name: "Uncommitted changes" })).toBeVisible();
@@ -804,8 +870,7 @@ test.describe("desktop coding view", () => {
     const id = await createSession(api, state, `Review ${uid(info)}`, "hello review");
     const prompts = promptRequests(page, id);
     await page.goto(`/code/${id}`);
-    await openInspector(page, viewportOf(info) === "compact");
-    const inspector = page.getByTestId("inspector");
+    const inspector = await openChanges(page);
     await inspector.getByRole("button", { name: /docs\/guide\.md/ }).click();
     const viewer = page.getByTestId("document-view");
     await expect(viewer.getByRole("region", { name: "Diff of docs/guide.md" })).toBeVisible();
@@ -823,13 +888,13 @@ test.describe("desktop coding view", () => {
     await expect(viewer.getByText("2 review comments")).toBeVisible();
     await expect(viewer.getByText("Say more on the first line")).toBeVisible();
     await expect(viewer.getByText("Drop the second line")).toBeVisible();
-    // The inspector's review panel shows the same comments (on compact, the drawer closed).
-    if (viewportOf(info) === "compact") await openInspector(page, true);
+    await expect(viewer.getByRole("button", { name: "Send as one follow-up" })).toBeEnabled();
+    // Changes shows the same comments and sends the same message.
+    await openChanges(page);
     await expect(inspector.getByRole("heading", { name: "Review comments (2)" })).toBeVisible();
-    if (viewportOf(info) === "compact") await page.keyboard.press("Escape");
     expect(prompts).toHaveLength(0);
 
-    await viewer.getByRole("button", { name: "Send as one follow-up" }).click();
+    await inspector.getByRole("button", { name: "Send as one follow-up" }).click();
     await expect(page.getByText("Review comments sent as one follow-up.")).toBeVisible();
     await expect(inspector.getByRole("region", { name: "Review" })).toHaveCount(0);
     expect(prompts).toHaveLength(1);
@@ -842,10 +907,9 @@ test.describe("desktop coding view", () => {
     expect(prompts).toHaveLength(1);
   });
 
-  test("long diff lines keep the line numbers visible", async ({ page, state }, info) => {
+  test("long diff lines keep the line numbers visible", async ({ page, state }) => {
     await page.goto(`/code/${state.sessions.long}`);
-    await openInspector(page, viewportOf(info) === "compact");
-    const inspector = page.getByTestId("inspector");
+    const inspector = await openChanges(page);
     await inspector.getByRole("button", { name: /src\/wide\.ts/ }).click();
     const viewer = page.getByTestId("document-view");
     const layout = viewer.getByRole("radiogroup", { name: "Diff layout" });
@@ -879,14 +943,13 @@ test.describe("desktop coding view", () => {
   test("changed files open as diffs in the viewer", async ({ page, state }, info) => {
     const compact = viewportOf(info) === "compact";
     await page.goto(`/code/${state.sessions.long}`);
-    await openInspector(page, compact);
-    const inspector = page.getByTestId("inspector");
+    const inspector = await openChanges(page);
     const viewer = page.getByTestId("document-view");
-    await inspector.getByRole("tab", { name: /Changes/ }).click();
     await inspector.getByRole("button", { name: /src\/wide\.ts/ }).click();
     await expect(viewer.getByRole("region", { name: "Diff of src/wide.ts" })).toBeVisible();
-    // On compact the drawer closes to show the viewer.
-    if (compact) await expect(inspector).toBeHidden();
+    // The diff takes the list's place; on compact the drawer closes to show it.
+    await expect(inspector).toBeHidden();
+    if (compact) await expect(page.getByRole("dialog", { name: "Changes" })).toHaveCount(0);
 
     const tabs = page.getByRole("tablist", { name: "Open files" }).getByRole("tab");
     await expect(tabs).toHaveCount(2);
@@ -909,18 +972,22 @@ test.describe("desktop coding view", () => {
     await viewer.focus();
     await page.keyboard.press("Escape");
     await expect(viewer).toBeHidden();
-    await expect(page.getByTestId("conversation")).toBeVisible();
-    await expect(tabs).toHaveCount(2);
-    await tabs.nth(1).click();
+    await expect(page.getByTestId("transcript")).toBeVisible();
+    if (compact) {
+      // Without room beside the chat, the tabs stay over it.
+      await expect(tabs).toHaveCount(2);
+      await tabs.nth(1).click();
+    } else await openTool(page, "Open files");
     await expect(viewer).toBeVisible();
+    await expect(tabs).toHaveCount(2);
 
     if (!compact) {
       await page.getByRole("button", { name: "Maximize viewer" }).click();
       await expect(page.getByTestId("navigator")).toBeHidden();
-      await expect(page.getByTestId("inspector")).toBeHidden();
+      await expect(page.getByTestId("transcript")).toBeHidden();
       await page.getByRole("button", { name: "Restore panes" }).click();
       await expect(page.getByTestId("navigator")).toBeVisible();
-      await expect(page.getByTestId("inspector")).toBeVisible();
+      await expect(page.getByTestId("transcript")).toBeVisible();
     }
 
     await page.getByRole("button", { name: /^Close .* \(changes\)$/ }).click();
@@ -928,43 +995,53 @@ test.describe("desktop coding view", () => {
     await expect(page.getByTestId("conversation")).toBeVisible();
   });
 
-  test("a closed inspector leaves its tabs as icons on the right", async ({
+  test("Tools lists the session's views by group, and search finds one by its use", async ({
     page,
     state,
   }, info) => {
-    const compact = viewportOf(info) === "compact";
     await page.goto(`/code/${state.sessions.long}`);
-    if (!compact) {
-      await page.getByRole("button", { name: "Hide inspector" }).click();
-      await expect(page.getByTestId("inspector")).toHaveCount(0);
+    await expect(page.getByTestId("transcript")).toBeVisible();
+    // The chat reaches the window's edge: no bar of icons stands there.
+    const conversation = (await page.getByTestId("conversation").boundingBox())!;
+    expect(conversation.x + conversation.width).toBeCloseTo(page.viewportSize()!.width, 0);
+    await page.getByRole("button", { name: "Tools", exact: true }).click();
+    const tools = page.getByTestId("tools");
+    for (const [group, names] of [
+      ["Project", ["Changes", "History", "Files", "Quick Actions"]],
+      ["Session", ["Details", "Model and context", "Conversation tree", "Diagnostics"]],
+    ] as const) {
+      const section = tools.getByRole("region", { name: group, exact: true });
+      await expect(section.getByRole("heading", { name: group, exact: true })).toBeVisible();
+      for (const name of names) {
+        await expect(
+          section.getByRole("button", { name: new RegExp(`^${name}\\b`) }),
+        ).toBeVisible();
+      }
     }
-    const rail = page.getByTestId("inspector-rail");
-    await expect(rail).toBeVisible();
-    for (const name of ["Changes", "History", "Files", "Details"]) {
-      await expect(rail.getByRole("button", { name })).toBeVisible();
-    }
-    await rail.getByRole("button", { name: "Files" }).click();
+    // Nothing backs a pull request here, so none is offered.
+    await expect(tools.getByRole("button", { name: /^PR\b/ })).toHaveCount(0);
+    const search = tools.getByRole("searchbox", { name: "Search tools" });
+    await search.fill("commits");
+    await expect(tools.getByRole("button", { name: /^Files\b/ })).toHaveCount(0);
+    await expect(tools.getByRole("button", { name: /^History\b/ })).toBeVisible();
+    await search.press("Enter");
     const inspector = page.getByTestId("inspector");
-    await expect(inspector.getByRole("tab", { name: /Files/ })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-    if (!compact) {
-      await expect(rail).toHaveCount(0);
-      await page.getByRole("button", { name: "Hide inspector" }).click();
-      await rail.getByRole("button", { name: "Show inspector" }).click();
-      await expect(inspector).toBeVisible();
-      await expect(rail).toHaveCount(0);
-    }
+    await expect(inspector.getByRole("list", { name: "Commit graph" })).toBeVisible();
+    // Back is the list again, with the search as it was; then nothing that matches.
+    await page.getByRole("button", { name: "Back in workspace" }).click();
+    await expect(search).toHaveValue("commits");
+    await search.fill("nothing is called this");
+    await expect(tools.getByText("No matching tools")).toBeVisible();
+    if (viewportOf(info) === "compact") await page.keyboard.press("Escape");
+    else await page.getByRole("button", { name: "Close Tools", exact: true }).click();
+    await expect(inspector).toHaveCount(0);
   });
 
   test("keyboard-only navigation through the navigator", async ({ page, state }) => {
     await page.goto(`/code/${state.sessions.long}`);
     const nav = page.getByTestId("navigator");
-    await nav.getByRole("button", { name: "View options" }).click();
-    await page.getByRole("menuitemradio", { name: /^Project\b/ }).click();
     await expect(nav.getByRole("link", { name: /Question session/ })).toBeVisible();
-    await nav.getByLabel("Search sessions").focus();
+    await nav.getByRole("searchbox", { name: "Search sessions" }).focus();
 
     const tabTo = async (pred: string, max = 80) => {
       for (let i = 0; i < max; i++) {
@@ -978,10 +1055,12 @@ test.describe("desktop coding view", () => {
       throw new Error(`Tab never reached "${pred}"`);
     };
 
-    // Tab to a session row and open it with Enter.
+    // Tab to a session row and open it with Enter: a waiting one opens at its request.
     await tabTo("Question session");
     await page.keyboard.press("Enter");
-    await expect(page).toHaveURL(new RegExp(`/code/${state.sessions.question}$`));
+    await expect(page).toHaveURL(
+      new RegExp(`/code/${state.sessions.question}\\?interaction=[^&]+$`),
+    );
     await expect(
       page.getByTestId("conversation").getByRole("heading", { name: "Question session" }),
     ).toBeVisible();
@@ -991,42 +1070,35 @@ test.describe("desktop coding view", () => {
     );
   });
 
-  test("navigator layouts switch and persist", async ({ page, state }) => {
+  test("what the list shows is chosen once and persists", async ({ page, state }) => {
     await page.goto(`/code/${state.sessions.long}`);
     const nav = page.getByTestId("navigator");
-    const projectHeading = nav
+    const needs = nav
       .getByTestId("session-group")
-      .getByRole("heading", { name: /Demo project/ });
-    // Grouped by status by default.
-    const statusHeading = nav
-      .getByTestId("session-group")
-      .getByRole("heading", { name: /Needs input/ });
-    await expect(projectHeading).toHaveCount(0);
-    await expect(statusHeading).toBeVisible();
-    await expect(nav.getByRole("link", { name: /Question session/ })).toBeVisible();
+      .getByRole("heading", { name: "Needs you", exact: true });
+    await expect(needs).toBeVisible();
+    await expect(rowOf(page, state.sessions.question)).toBeVisible();
 
+    // The other host's sessions alone, with the open one kept, across a reload.
+    await chooseInList(page, state.pty.hostName);
+    await expect(rowOf(page, state.pty.release.sessionId)).toBeVisible();
+    await expect(rowOf(page, state.sessions.question)).toHaveCount(0);
     await page.reload();
-    await expect(statusHeading).toBeVisible();
+    await expect(nav.getByTestId("host-filter")).toContainText(state.pty.hostName);
+    await expect(rowOf(page, state.pty.release.sessionId)).toBeVisible();
+    await expect(rowOf(page, state.sessions.question)).toHaveCount(0);
+    await expect(rowOf(page, state.sessions.long)).toBeVisible();
 
-    await nav.getByRole("button", { name: "View options" }).click();
-    await expect(page.getByRole("menuitemradio", { name: /^Status\b/ }).first()).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
-    await page.getByRole("menuitemradio", { name: /^Project\b/ }).click();
-    await expect(projectHeading).toBeVisible();
+    await chooseInList(page, "All hosts");
     await page.reload();
-    await expect(projectHeading).toBeVisible();
+    await expect(needs).toBeVisible();
+    await expect(rowOf(page, state.sessions.question)).toBeVisible();
   });
 
-  test("Review changes on the board opens the Changes tab", async ({ page, state }, info) => {
-    const compact = viewportOf(info) === "compact";
+  test("Review changes on the board opens Changes", async ({ page, state }) => {
+    // What was read in another session has no say in what the link opens.
     await page.goto(`/code/${state.sessions.long}`);
-    if (!compact) {
-      await page.getByTestId("inspector").getByRole("tab", { name: /Files/ }).click();
-      await page.getByRole("button", { name: "Hide inspector" }).click();
-      await expect(page.getByTestId("inspector")).toHaveCount(0);
-    }
+    await expect(await openTool(page, "Files")).toHaveAttribute("data-view", "files");
     await page.goto(`/tasks/${state.tasks.review}`);
     const drawer = page.getByRole("dialog", {
       name: "Review the greeting copy",
@@ -1035,10 +1107,7 @@ test.describe("desktop coding view", () => {
     await expect(page).toHaveURL(new RegExp(`/code/${state.reviewSessionId}\\?tab=changes`));
     const inspector = page.getByTestId("inspector");
     await expect(inspector).toBeVisible();
-    await expect(inspector.getByRole("tab", { name: /Changes/ })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
+    await expect(inspector).toHaveAttribute("data-view", "changes");
   });
 
   test("palette inspects a scoped issue without starting it", async ({ page, state }) => {
@@ -1064,8 +1133,9 @@ test.describe("desktop coding view", () => {
     const session = await api("GET", `/api/sessions/${state.sessions.long}`);
     const fixture = await launcherFixture(page, state.projectId, { session });
     await page.goto("/code");
-    const scope = page.getByTestId("navigator").getByLabel("Scope", { exact: true });
-    await scope.selectOption(launcherSourceId);
+    const scope = page.getByTestId("navigator").getByTestId("host-filter");
+    await chooseInList(page, "Launcher board · GitHub");
+    await expect(scope).toHaveAccessibleName("Host and scope: All hosts · Launcher board");
     const launcher = page.getByRole("dialog", { name: "New session" });
     await page.getByTestId("new-session").click();
     await expect(launcher.getByLabel("What should Pi do?")).toBeVisible();
@@ -1092,7 +1162,7 @@ test.describe("desktop coding view", () => {
       launcher.getByRole("button", { name: /#17 Unassigned repository-only fix/ }),
     ).toBeVisible();
     await launcher.getByRole("button", { name: "Cancel" }).click();
-    await expect(scope).toHaveValue(launcherSourceId);
+    await expect(scope).toHaveAccessibleName("Host and scope: All hosts · Launcher board");
 
     const repoPalette = await searchPalette("Unassigned repository-only fix");
     await repoPalette.getByText("#17 Unassigned repository-only fix", { exact: true }).click();
@@ -1148,17 +1218,29 @@ test.describe("desktop coding view", () => {
     expect(fixture.counts().mutations).toBe(1);
   });
 
-  test("New session starts from a prompt in the main checkout", async ({ page, state }, info) => {
+  test("New session starts from a prompt on the default host", async ({
+    page,
+    api,
+    state,
+  }, info) => {
+    const { workspaces } = await api("GET", `/api/projects/${state.projectId}`);
+    const main = workspaces.find(
+      (w: { hostId: string; provenance: string }) =>
+        w.hostId === state.pty.hostId && w.provenance === "main",
+    );
     await page.goto("/code");
     await page.getByTestId("new-session").click();
     const dialog = page.getByRole("dialog", { name: "New session" });
     const prompt = dialog.getByLabel("What should Pi do?");
-    await expect(dialog.getByLabel("Workspace")).toHaveValue(state.workspaceId);
+    // The project's default host, in its main checkout.
+    await expect(dialog.getByLabel("Host", { exact: true })).toHaveValue(state.pty.hostId);
+    await expect(dialog.getByLabel("Workspace")).toHaveValue(main.id);
     await expect(prompt).toBeFocused();
-    // The main checkout already has a session: ask for another one explicitly.
+    // A worktree that already has a session: ask for another one explicitly.
+    await dialog.getByLabel("Workspace").selectOption(state.pty.release.workspaceId);
     await dialog.getByTestId("another-session").check();
     await prompt.focus();
-    await expect(dialog.getByTestId("new-session-summary")).toContainText("e2e-host");
+    await expect(dialog.getByTestId("new-session-summary")).toContainText(state.pty.hostName);
     const text = `Say hello ${uid(info)}`;
     await prompt.fill(text);
     const req = page.waitForRequest(
@@ -1166,7 +1248,7 @@ test.describe("desktop coding view", () => {
     );
     await page.keyboard.press("ControlOrMeta+Enter");
     const body = (await req).postDataJSON();
-    expect(body.workspace).toEqual({ existingId: state.workspaceId });
+    expect(body.workspace).toEqual({ existingId: state.pty.release.workspaceId });
     expect(body.prompt).toBe(text);
     await expect(page).toHaveURL(/\/code\/ses_/);
     await expect(page.getByTestId("transcript").getByText(`Received: ${text}`)).toBeVisible({
@@ -1178,14 +1260,17 @@ test.describe("desktop coding view", () => {
     await page.goto("/code");
     await page.getByTestId("new-session").click();
     const dialog = page.getByRole("dialog", { name: "New session" });
-    await expect(dialog.getByLabel("Workspace")).toHaveValue(state.workspaceId);
+    await dialog.getByLabel("Workspace").selectOption(state.pty.release.workspaceId);
     await expect(dialog.getByText("This branch already has a session")).toBeVisible();
+    // The prompt waits in that session's message box instead of starting anything.
+    await dialog.getByLabel("What should Pi do?").fill("Carry this over");
     let created = false;
     page.on("request", (r) => {
       if (r.method() === "POST" && r.url().endsWith("/api/sessions")) created = true;
     });
     await dialog.getByRole("button", { name: "Open session" }).click();
     await expect(page).toHaveURL(/\/code\/ses_/);
+    await expect(page.getByLabel("Message to Pi")).toHaveValue("Carry this over");
     expect(created).toBe(false);
   });
 
@@ -1193,6 +1278,7 @@ test.describe("desktop coding view", () => {
     const branch = `nest-${uid(info)}`;
     const first = await api("POST", "/api/branches/open", {
       projectId: state.projectId,
+      hostId: state.hostId,
       branch,
       title: `First ${branch}`,
     });
@@ -1203,15 +1289,15 @@ test.describe("desktop coding view", () => {
     });
     const second = await api("POST", "/api/branches/open", {
       projectId: state.projectId,
+      hostId: state.hostId,
       branch,
       title: `Second ${branch}`,
       another: true,
     });
     await page.goto(`/code/${first.session.id}`);
-    const nav = page.getByTestId("navigator");
-    const row = nav.getByTestId("session-row").filter({ hasText: `First ${branch}` });
+    const row = rowOf(page, first.session.id);
     await expect(row).toBeVisible();
-    const sibling = nav.getByTestId("session-row").filter({ hasText: `Second ${branch}` });
+    const sibling = rowOf(page, second.session.id);
     await expect(sibling).toBeVisible();
     expect(
       Math.abs((await row.boundingBox())!.x - (await sibling.boundingBox())!.x),
@@ -1242,13 +1328,14 @@ test.describe("desktop coding view", () => {
     await page.keyboard.press("Escape");
   });
 
-  test("New session from a project group preselects the project", async ({ page, state }) => {
+  test("New session from the open session's project preselects the project", async ({
+    page,
+    state,
+  }) => {
     await page.goto(`/code/${state.sessions.long}`);
-    const nav = page.getByTestId("navigator");
-    await nav.getByRole("button", { name: "View options" }).click();
-    await page.getByRole("menuitemradio", { name: /^Project\b/ }).click();
-    await nav.getByTestId("session-group").filter({ hasText: "Demo project" }).hover();
-    await nav.getByRole("button", { name: "New session in Demo project" }).click();
+    await expect(page.getByTestId("transcript")).toBeVisible();
+    await page.getByTestId("host-filter").click();
+    await page.getByRole("menuitem", { name: "New session in Demo project" }).click();
     const dialog = page.getByRole("dialog", { name: "New session" });
     const project = dialog.getByLabel("Project");
     await expect(project).toBeVisible();
@@ -1266,7 +1353,11 @@ test.describe("desktop coding view", () => {
     }
   });
 
-  test("the view chip explains the selected view", async ({ page, api, state }, info) => {
+  test("the list explains a scope that hides the open session", async ({
+    page,
+    api,
+    state,
+  }, info) => {
     const v = await api("POST", "/api/scopes", {
       name: `pins-${uid(info)}`,
       mode: "pinned",
@@ -1274,14 +1365,9 @@ test.describe("desktop coding view", () => {
     await page.goto(`/code/${state.sessions.long}`);
     await expect(page.getByTestId("conversation")).toBeVisible();
     const nav = page.getByTestId("navigator");
-    await nav.getByLabel("Scope", { exact: true }).selectOption(v.id);
-    await expect(nav.getByLabel("Scope", { exact: true })).toHaveAttribute(
-      "title",
-      "Only sessions you pin",
-    );
+    await chooseInList(page, v.name);
     await expect(nav.getByText(/^No (active )?sessions in pins-/)).toBeVisible();
     await expect(nav.getByTestId("row-outside")).toContainText("Not in pins-");
-    await expect(page.getByTestId("scope-note")).toContainText("Not in pins-");
     await expect(nav.getByText("This scope holds only sessions you pin.")).toBeVisible();
     // The empty state comes first, then the open session it keeps.
     const emptyY = (await nav.getByText("This scope holds only sessions you pin.").boundingBox())!
@@ -1289,7 +1375,10 @@ test.describe("desktop coding view", () => {
     const keptY = (await nav.getByRole("list", { name: "Open session" }).boundingBox())!.y;
     expect(keptY).toBeGreaterThan(emptyY);
 
-    await nav.getByLabel("Scope", { exact: true }).selectOption("__edit");
+    await nav.getByTestId("host-filter").click();
+    const edit = page.getByRole("menuitem", { name: /^Edit scope…/ });
+    await expect(edit).toContainText("Only sessions you pin");
+    await edit.click();
     const dialog = page.getByRole("dialog", { name: "Edit scope" });
     const about = dialog.getByTestId("scope-about");
     await expect(about).toContainText("Contains");

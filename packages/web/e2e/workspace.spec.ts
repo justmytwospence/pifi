@@ -5,18 +5,27 @@ import { createSession, expect, test, uid, viewportOf } from "./support";
 async function select(page: Page, sessionId: string) {
   await page
     .getByTestId("navigator")
-    .locator(`a[href="/code/${encodeURIComponent(sessionId)}"]`)
-    .first()
+    .locator(`[data-testid="session-row"][href^="/code/${encodeURIComponent(sessionId)}"]`)
     .click();
-  await expect(page).toHaveURL(new RegExp(`/code/${sessionId}$`));
+  // A waiting session's row leads to its request.
+  await expect(page).toHaveURL(new RegExp(`/code/${sessionId}(\\?interaction=[^&]+)?$`));
+}
+
+/** One of the session's views, from the header's Tools list. */
+async function openTool(page: Page, name: string) {
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
+  await page
+    .getByTestId("tools")
+    .getByRole("button", { name: new RegExp(`^${name}\\b`) })
+    .click();
+  return page.getByTestId("inspector");
 }
 
 /** The workspace contract (docs/spec.md, "The workspace contract"), journey by journey. */
 
 async function openWideFile(page: Page, sessionId: string) {
   await page.goto(`/code/${sessionId}`);
-  const inspector = page.getByTestId("inspector");
-  await inspector.getByRole("tab", { name: /Files/ }).click();
+  const inspector = await openTool(page, "Files");
   const tree = inspector.getByRole("tree", { name: "Workspace files" });
   await tree.getByRole("treeitem", { name: /^src/ }).click();
   await tree.getByRole("treeitem", { name: /wide\.ts/ }).click();
@@ -35,27 +44,28 @@ test.describe("workspace", () => {
     test.skip(viewportOf(info) !== "desktop", "Wide layout only");
     const { tree, viewer } = await openWideFile(page, state.sessions.long);
     await expect(viewer.getByRole("heading", { name: "wide.ts" })).toBeVisible();
-    // Both readable at once: the chat, the document and the tree it came from.
+    // Both readable at once: the chat and the document, which took its tree's place.
     const conversation = page.getByTestId("conversation");
     await expect(conversation.getByTestId("transcript")).toBeVisible();
     await expect(conversation.getByTestId("composer")).toBeVisible();
-    await expect(tree).toBeVisible();
+    await expect(tree).toBeHidden();
     const convBox = (await conversation.boundingBox())!;
     const viewBox = (await viewer.boundingBox())!;
     expect(viewBox.x).toBeGreaterThanOrEqual(convBox.x + convBox.width);
     expect(convBox.width).toBeGreaterThanOrEqual(420);
 
-    // Focus document hides only the tree; the document keeps its place.
-    await page.getByRole("button", { name: "Focus document" }).click();
+    // Back is the tree as it was left, its folder still open; Forward is the document again.
+    await page.getByRole("button", { name: "Back in workspace" }).click();
+    await expect(tree.getByRole("treeitem", { name: /wide\.ts/ })).toBeVisible();
+    await expect(viewer).toBeHidden();
+    await page.getByRole("button", { name: "Forward in workspace" }).click();
+    await expect(viewer.getByRole("heading", { name: "wide.ts" })).toBeVisible();
     await expect(tree).toBeHidden();
-    await expect(viewer).toBeVisible();
-    await page.getByRole("button", { name: "Focus document" }).click();
-    await expect(tree).toBeVisible();
 
     // Document in main pane: the older placement, the chat one tab away; and back.
     await page.getByRole("button", { name: "Document in main pane" }).click();
     await expect(conversation.getByTestId("document-view")).toBeVisible();
-    await expect(conversation.getByTestId("transcript")).toBeHidden();
+    await expect(page.getByTestId("transcript")).toBeHidden();
     await page.getByRole("button", { name: "Show beside the chat" }).click();
     await expect(conversation.getByTestId("transcript")).toBeVisible();
     await expect(viewer.getByRole("heading", { name: "wide.ts" })).toBeVisible();
@@ -84,21 +94,48 @@ test.describe("workspace", () => {
     await expect(page.getByTestId("navigator")).toBeVisible();
   });
 
-  test("the inspector tab is remembered per session", async ({ page, state }, info) => {
+  test("what is read beside the chat is remembered per session", async ({ page, state }, info) => {
     test.skip(viewportOf(info) !== "desktop", "Wide layout only");
     await page.goto(`/code/${state.sessions.long}`);
-    const inspector = page.getByTestId("inspector");
-    await inspector.getByRole("tab", { name: /History/ }).click();
-    await select(page, state.sessions.question);
-    await expect(inspector.getByRole("tab", { name: /Changes/ })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
+    const inspector = await openTool(page, "History");
+    await expect(inspector).toHaveAttribute("data-view", "history");
+    await expect(inspector.getByRole("list", { name: "Commit graph" })).toBeVisible();
+    // Another session shows only what was asked for there: nothing yet.
+    await select(page, state.rpcRelease.sessionId);
+    await expect(page.getByTestId("transcript")).toBeVisible();
+    await expect(inspector).toHaveCount(0);
+    await openTool(page, "Details");
     await select(page, state.sessions.long);
-    await expect(inspector.getByRole("tab", { name: /History/ })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
+    await expect(inspector).toHaveAttribute("data-view", "history");
+    await select(page, state.rpcRelease.sessionId);
+    await expect(inspector).toHaveAttribute("data-view", "task");
+  });
+
+  test("turning the screen keeps the draft, the open view and its place", async ({
+    page,
+    state,
+  }) => {
+    await page.goto(`/code/${state.sessions.long}`);
+    const draft = page.getByLabel("Message to Pi");
+    await draft.fill("Kept while turning");
+    await draft.blur();
+    await openTool(page, "Files");
+    const tree = page.getByRole("tree", { name: "Workspace files" });
+    await tree.getByRole("treeitem", { name: /^src/ }).click();
+    const file = tree.getByRole("treeitem", { name: /wide\.ts/ });
+    await expect(file).toBeVisible();
+    const { width, height } = page.viewportSize()!;
+    for (const size of [
+      { width: height, height: width },
+      { width, height },
+    ]) {
+      await page.setViewportSize(size);
+      await expect(page.getByTestId("inspector")).toHaveAttribute("data-view", "files");
+      await expect(file).toBeVisible();
+    }
+    await page.goto(`/code/${state.sessions.long}`);
+    await expect(draft).toHaveValue("Kept while turning");
+    await draft.fill("");
   });
 
   test("a run's steps open in the reader and close back to the transcript", async ({
@@ -132,20 +169,47 @@ test.describe("workspace", () => {
   test("compact shows one secondary view at a time", async ({ page, state }, info) => {
     test.skip(viewportOf(info) !== "compact", "Compact only");
     await page.goto(`/code/${state.sessions.long}`);
-    // No room beside: the inspector is a drawer and a document takes the chat's place.
-    await expect(page.getByTestId("inspector")).toHaveCount(0);
-    await expect(page.getByTestId("conversation").getByTestId("transcript")).toBeVisible();
+    const inspector = page.getByTestId("inspector");
+    const transcript = page.getByTestId("transcript");
+    await expect(inspector).toHaveCount(0);
+    await expect(transcript).toBeVisible();
+    // No room beside: a view is a drawer, and a document takes the chat's place behind a tab.
+    await openTool(page, "Files");
+    const drawer = page.getByRole("dialog", { name: "Files" });
+    await expect(drawer.getByTestId("inspector")).toBeVisible();
+    await drawer.getByRole("treeitem", { name: /^docs/ }).click();
+    await drawer.getByRole("treeitem", { name: /guide\.md/ }).click();
+    await expect(drawer).toHaveCount(0);
+    await expect(page.getByTestId("document-view")).toBeVisible();
+    await expect(transcript).toBeHidden();
+    await page.getByRole("tab", { name: "Chat" }).click();
+    await expect(transcript).toBeVisible();
+    await expect(page.getByTestId("document-view")).toBeHidden();
   });
 
   test("the start screen begins work when there is no session to show", async ({ page }, info) => {
     test.skip(viewportOf(info) !== "desktop", "Wide layout only");
+    // With sessions to pick from, nothing is opened for the person.
     await page.goto("/code");
-    await page.evaluate(() => {
-      const raw = localStorage.getItem("pifi:prefs");
-      if (!raw) return;
-      const prefs = JSON.parse(raw);
-      prefs.state.lastSessionId = null;
-      localStorage.setItem("pifi:prefs", JSON.stringify(prefs));
+    await expect(page.getByText("Select a session")).toBeVisible();
+    await expect(page.getByRole("region", { name: "New session" })).toHaveCount(0);
+    // Parallel specs start sessions: keep those out of this browser as well as the first list.
+    const session = (event: { type?: string }) => event.type?.startsWith("session.");
+    await page.routeWebSocket("**/ws/client", (ws) => {
+      const server = ws.connectToServer();
+      ws.onMessage((message) => {
+        const frame = JSON.parse(String(message));
+        if (frame.type === "hello") frame.cursor = null;
+        server.send(JSON.stringify(frame));
+      });
+      server.onMessage((message) => {
+        const frame = JSON.parse(String(message));
+        if (frame.type === "event" && session(frame.event)) return;
+        if (frame.type === "replay")
+          frame.events = frame.events.filter((e: { type?: string }) => !session(e));
+        if (frame.type === "snapshot") frame.state.sessions = [];
+        ws.send(JSON.stringify(frame));
+      });
     });
     await page.goto("/code");
     const start = page.getByRole("region", { name: "New session" });
@@ -227,7 +291,7 @@ test.describe("workspace", () => {
     const open = page.getByTestId("feed-open");
     await expect(open).toHaveAttribute("href", "https://roam.example.com/at/w/ws_wait");
     await expect(open).toHaveAttribute("rel", "noopener noreferrer");
-    // Attention lists it once, read-only.
+    // Activity lists it once, read-only.
     await page.goto("/attention");
     await expect(page.getByTestId("feed-attention").getByTestId("feed-row")).toHaveCount(1);
     // Gone from the source: the detail says so instead of keeping stale actions.

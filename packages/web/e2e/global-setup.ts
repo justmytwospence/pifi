@@ -1,15 +1,19 @@
 /**
- * Starts the real stack for the browser tests: a coordinator serving packages/web/dist, a host
- * agent running real Pi against the mock model (with the fixture extensions), and a temp Git
- * checkout attached to a catalog Project. Seed data uses the REST API with the admin token.
- * Nothing is built here: run `pnpm build` first.
+ * Starts the real stack for the browser tests: a coordinator serving packages/web/dist, two host
+ * agents running real Pi against the mock model (with the fixture extensions), and a temp Git
+ * checkout on each attached to one catalog Project. `e2e-host` runs Pi over RPC (existing specs,
+ * tasks); `e2e-pty-host`, the Project's default, runs interactive Pi in PTY holders. Each has its
+ * own Pi agent directory, host state and checkout. Seed data uses the REST API with the admin
+ * token. Nothing is built here: run `pnpm build` first.
  */
+import { execFileSync } from "node:child_process";
 import {
   appendFileSync,
   createWriteStream,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -19,6 +23,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createCoordinator, createLogger } from "../../coordinator/dist/index.js";
 import { runHostAgent } from "../../host-agent/dist/index.js";
+import { socketDirs, sweepHolders } from "../../pi-runtime/dist/index.js";
 import {
   fixtureExtensionPath,
   fixtureRepository,
@@ -101,10 +106,46 @@ export const MOCK_SCRIPT: MockScript = [
     reply: { text: Array.from({ length: 24 }, (_, i) => `Reply paragraph ${i + 1}.`).join("\n\n") },
   },
   {
+    when: when.userSays("PORTABLE-ROLLOUT:"),
+    reply: (req) => rollout(req.lastText, false),
+  },
+  {
+    when: when.userSays("PORTABLE-SUCCESSOR:"),
+    reply: (req) => rollout(req.lastText, true),
+  },
+  {
+    when: when.toolResult("fixture_rollout"),
+    reply: (req) => ({ text: `Rollout result: ${req.lastText}` }),
+  },
+  {
+    when: when.userSays("E2E-EDIT:"),
+    reply: (req) => {
+      const name = /E2E-EDIT:([a-z0-9-]+)/.exec(req.lastText)?.[1];
+      if (!name) throw new Error("E2E-EDIT needs a lowercase file stem");
+      return {
+        toolCalls: [
+          { name: "bash", arguments: { command: `echo 'release note ${name}' > ${name}.md` } },
+        ],
+      };
+    },
+  },
+  {
     when: (req) => req.lastRole === "user",
     reply: (req) => ({ text: `Received: ${req.lastText.slice(0, 200)}` }),
   },
 ];
+
+function rollout(text: string, successor: boolean) {
+  const id = /PORTABLE-(?:ROLLOUT|SUCCESSOR):([a-z0-9-]+)/.exec(text)?.[1];
+  if (!id) throw new Error("The portable fixture prompt needs a run id");
+  return { toolCalls: [{ name: "fixture_rollout", arguments: { id, successor } }] };
+}
+
+const RELEASE_BRANCH = "release-check";
+
+function git(cwd: string, ...args: string[]): void {
+  execFileSync("git", args, { cwd, env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1" } });
+}
 
 type Json = any;
 
@@ -134,7 +175,8 @@ export default async function globalSetup(): Promise<void> {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "pifi-e2e-")));
   const logFile = join(root, "coordinator.log");
   const hostLog = join(root, "host.log");
-  console.log(`[e2e] temp root ${root} (logs: coordinator.log, host.log)`);
+  const ptyHostLog = join(root, "pty-host.log");
+  console.log(`[e2e] temp root ${root} (logs: coordinator.log, host.log, pty-host.log)`);
 
   mkdirSync(join(root, "fake-gh"), { recursive: true });
   const mock = await startMockModel([
@@ -175,12 +217,14 @@ export default async function globalSetup(): Promise<void> {
     },
     ...MOCK_SCRIPT,
   ]);
+  // One Pi agent directory per host, so their sessions and settings never mix.
   const pi = makePiEnv({ mockUrl: mock.url });
-  const hostEnv = {
-    ...pi.env,
+  const ptyPi = makePiEnv({ mockUrl: mock.url });
+  const hostEnv = (env: Record<string, string>) => ({
+    ...env,
     GH_TOKEN: undefined,
     GITHUB_TOKEN: undefined,
-  };
+  });
 
   // Repo with uncommitted changes in the main checkout: Changes lists three files.
   const demoRepo = fixtureRepository("pifi-e2e", "demo");
@@ -195,6 +239,21 @@ export default async function globalSetup(): Promise<void> {
   mkdirSync(join(repo.path, "docs"), { recursive: true });
   writeFileSync(join(repo.path, "docs", "guide.md"), "# Guide\n\nFirst line.\nSecond line.\n");
   const changedFiles = ["README.md", "docs/guide.md", "src/wide.ts"];
+
+  // The second machine's clone of the same repository, then the same branch in a linked
+  // worktree on each (outside the checkouts, so their Changes lists stay as they are).
+  const ptyRepoPath = join(root, "pty-repo");
+  git(root, "clone", "-q", repo.path, ptyRepoPath);
+  git(ptyRepoPath, "remote", "set-url", "origin", demoRepo.cloneUrl);
+  git(ptyRepoPath, "config", "user.name", "PiFi Test");
+  git(ptyRepoPath, "config", "user.email", "test@pifi.invalid");
+  git(ptyRepoPath, "config", "commit.gpgsign", "false");
+  const releasePaths = {
+    rpc: join(root, "worktrees", "rpc-release-check"),
+    pty: join(root, "worktrees", "pty-release-check"),
+  };
+  git(repo.path, "worktree", "add", "-q", "-b", RELEASE_BRANCH, releasePaths.rpc);
+  git(ptyRepoPath, "worktree", "add", "-q", "-b", RELEASE_BRANCH, releasePaths.pty);
 
   const coordinator = createCoordinator({
     dataDir: join(root, "coordinator"),
@@ -228,21 +287,50 @@ export default async function globalSetup(): Promise<void> {
     return json;
   };
 
-  let agent: Awaited<ReturnType<typeof runHostAgent>> | undefined;
+  type Agent = Awaited<ReturnType<typeof runHostAgent>>;
+  const agents: Agent[] = [];
+  const ptyState = join(root, "pty-host-state");
   let tornDown = false;
   const teardown = async (keep = !!process.env.SY_E2E_KEEP) => {
     if (tornDown) return;
     tornDown = true;
-    await agent?.stop().catch(() => {});
-    await coordinator.stop().catch(() => {});
-    await mock.close().catch(() => {});
-    if (keep) {
-      console.log(`[e2e] kept ${root}`);
-      return;
+    const errors: unknown[] = [];
+    const attempt = (step: () => unknown) =>
+      Promise.resolve()
+        .then(step)
+        .catch((err) => errors.push(err));
+    for (const agent of agents) await attempt(() => agent.stop({ terminals: "stop" }));
+    // Holders outlive their agent: end the ones it no longer held (asleep, mid-start, lost).
+    await attempt(async () => {
+      const runtimeDir = join(ptyState, "runtime");
+      const dirs = socketDirs(runtimeDir);
+      await sweepHolders({ dirs, keep: new Set() });
+      // An exit receipt precedes the holder closing its server and unlinking its socket.
+      await waitFor(
+        "fixture terminal holders to close",
+        async () =>
+          dirs.every(
+            (dir) =>
+              !existsSync(dir) || !readdirSync(dir).some((name) => /^term-.*\.sock$/.test(name)),
+          ),
+        10_000,
+      );
+      // The short /tmp fallback for long socket paths belongs to this runtime alone.
+      for (const dir of dirs) if (dir !== runtimeDir) rmSync(dir, { recursive: true, force: true });
+    });
+    await attempt(() => coordinator.stop());
+    await attempt(() => mock.close());
+    if (keep || errors.length) console.log(`[e2e] kept ${root}`);
+    else {
+      pi.cleanup();
+      ptyPi.cleanup();
+      repo.cleanup();
+      rmSync(root, { recursive: true, force: true });
     }
-    pi.cleanup();
-    repo.cleanup();
-    rmSync(root, { recursive: true, force: true });
+    if (errors.length) {
+      const details = errors.map((e) => (e instanceof Error ? e.message : String(e)));
+      throw new AggregateError(errors, `e2e teardown failed: ${details.join("; ")}`);
+    }
   };
   (globalThis as { __syE2ETeardown?: () => Promise<void> }).__syE2ETeardown = () => teardown();
 
@@ -251,39 +339,70 @@ export default async function globalSetup(): Promise<void> {
     // Listing a Project requires only the catalog, even before the first host enrolls.
     const listed = await seedCatalogProject(api, root, demoRepo.owner, demoRepo);
 
-    const enrollment = await api("POST", "/api/hosts/enrollments");
-    const hostRes = await fetch(`${E2E_URL}/api/hosts/enroll`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        token: enrollment.token,
-        name: "e2e-host",
-        platform: process.platform,
-      }),
-    });
-    if (hostRes.status !== 201) throw new Error(`host enroll failed: ${await hostRes.text()}`);
-    const { hostId, credential } = (await hostRes.json()) as { hostId: string; credential: string };
-
-    const hostLogger = createLogger({ level: "info", destination: createWriteStream(hostLog) });
-    agent = await runHostAgent({
-      config: { coordinatorUrl: E2E_URL, hostId, credential, name: "e2e-host" },
+    const startHost = async (options: {
+      name: string;
+      stateDir: string;
+      env: Record<string, string>;
+      terminal: boolean;
+      extensions: string[];
+    }) => {
+      const { name, terminal } = options;
+      const enrollment = await api("POST", "/api/hosts/enrollments");
+      const res = await fetch(`${E2E_URL}/api/hosts/enroll`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ token: enrollment.token, name, platform: process.platform }),
+      });
+      if (res.status !== 201) throw new Error(`host enroll failed: ${await res.text()}`);
+      const { hostId, credential } = (await res.json()) as { hostId: string; credential: string };
+      const logger = createLogger({
+        level: "info",
+        destination: createWriteStream(terminal ? ptyHostLog : hostLog),
+      });
+      const agent = await runHostAgent({
+        config: { coordinatorUrl: E2E_URL, hostId, credential, name },
+        stateDir: options.stateDir,
+        piBin: piBin(),
+        env: hostEnv(options.env),
+        extraExtensions: options.extensions,
+        // Core bundles no adapters: the e2e ask-user-question adapter is an owner adapter.
+        ownerAdapterDir: join(here, "fixtures", "adapters"),
+        handleSignals: false,
+        terminalSessions: terminal,
+        backoffMs: [100, 200, 500],
+        logger: logger as never,
+      });
+      agents.push(agent);
+      if (agent.terminalSessions !== terminal) {
+        throw new Error(`${name} cannot run terminal sessions; the PTY holder is required`);
+      }
+      await waitFor(`${name} connected`, async () => {
+        const h = await api("GET", `/api/hosts/${hostId}`);
+        return (h.host ?? h).connectivity === "connected";
+      });
+      return hostId;
+    };
+    const extensions = [fixtureExtensionPath(), join(here, "fixtures", "ask-extension.js")];
+    const hostId = await startHost({
+      name: "e2e-host",
       stateDir: join(root, "host-state"),
-      piBin: piBin(),
-      env: hostEnv,
-      extraExtensions: [fixtureExtensionPath(), join(here, "fixtures", "ask-extension.js")],
-      // Core bundles no adapters: the e2e ask-user-question adapter is an owner adapter.
-      ownerAdapterDir: join(here, "fixtures", "adapters"),
-      handleSignals: false,
-      terminalSessions: false,
-      backoffMs: [100, 200, 500],
-      logger: hostLogger as never,
+      env: pi.env,
+      terminal: false,
+      extensions,
     });
-    await waitFor("host connected", async () => {
-      const h = await api("GET", `/api/hosts/${hostId}`);
-      return (h.host ?? h).connectivity === "connected";
+    const ptyHostId = await startHost({
+      name: "e2e-pty-host",
+      stateDir: ptyState,
+      env: ptyPi.env,
+      terminal: true,
+      extensions: [...extensions, join(here, "fixtures", "portable-extension.js")],
     });
 
     await api("POST", `/api/projects/${listed.id}/checkouts`, { hostId, path: repo.path });
+    await api("POST", `/api/projects/${listed.id}/checkouts`, {
+      hostId: ptyHostId,
+      path: ptyRepoPath,
+    });
     const project = await api("PATCH", `/api/projects/${listed.id}`, {
       name: "Demo project",
       defaultHostId: hostId,
@@ -301,16 +420,24 @@ export default async function globalSetup(): Promise<void> {
       }),
       { mode: 0o600 },
     );
-    const workspaceId: string = await waitFor("main workspace", async () => {
-      const p = await api("GET", `/api/projects/${project.id}`);
-      return p.workspaces?.[0]?.id as string | undefined;
-    });
+    const workspaceOn = (host: string, wanted: (w: Json) => boolean, label: string) =>
+      waitFor<Json>(label, async () => {
+        const p = await api("GET", `/api/projects/${project.id}`);
+        return p.workspaces?.find((w: Json) => w.hostId === host && wanted(w));
+      });
+    const isMain = (w: Json) => w.provenance === "main";
+    const isRelease = (w: Json) => w.branch === RELEASE_BRANCH;
+    const workspaceId: string = (await workspaceOn(hostId, isMain, "main workspace")).id;
+    const ptyMain = await workspaceOn(ptyHostId, isMain, "PTY main workspace");
+    const rpcReleaseId: string = (await workspaceOn(hostId, isRelease, "release worktree")).id;
+    const ptyReleaseId: string = (await workspaceOn(ptyHostId, isRelease, "PTY release worktree"))
+      .id;
 
-    const newSession = async (title: string, prompt: string) =>
+    const newSession = async (title: string, prompt: string, existingId = workspaceId) =>
       (
         await api("POST", "/api/sessions", {
           projectId: project.id,
-          workspace: { existingId: workspaceId },
+          workspace: { existingId },
           title,
           prompt,
         })
@@ -335,8 +462,20 @@ export default async function globalSetup(): Promise<void> {
       return items.some((i) => i.state === "pending");
     });
 
-    // Tasks in every column. maxConcurrentRuns 1 keeps later Ready tasks queued.
-    const task = (body: Json) => api("POST", "/api/tasks", { projectId: project.id, ...body });
+    // One session per release worktree. The PTY one proves interactive Pi is really running.
+    const releaseSession = async (title: string, existingId: string) => {
+      const id = await newSession(title, `hello from ${RELEASE_BRANCH}`, existingId);
+      await sessionWhere(id, (s) => s.runtime === "idle" && !!s.lastAssistantText, title);
+      return { id, title };
+    };
+    const rpcRelease = await releaseSession("RPC release check", rpcReleaseId);
+    const ptyRelease = await releaseSession("Terminal release check", ptyReleaseId);
+    await sessionWhere(ptyRelease.id, (s) => s.terminal === true, "PTY session in a terminal");
+
+    // Tasks in every column. maxConcurrentRuns 1 keeps later Ready tasks queued. Tasks and the
+    // automation name the RPC host: the Project's default becomes the PTY host below.
+    const task = (body: Json) =>
+      api("POST", "/api/tasks", { projectId: project.id, ...body, policy: { hostId } });
     const taskWhere = (id: string, pred: (t: Json) => boolean, label: string) =>
       waitFor(
         label,
@@ -399,6 +538,7 @@ export default async function globalSetup(): Promise<void> {
       name: "Nightly dependency check",
       enabled: false,
       projectId: project.id,
+      hostId,
       trigger: { kind: "cron", expr: "0 3 * * *", timezone: "UTC" },
       template: {
         title: "Check dependencies",
@@ -407,6 +547,9 @@ export default async function globalSetup(): Promise<void> {
         priority: 2,
       },
     });
+
+    // From here on, launches that name no host are interactive.
+    await api("PATCH", `/api/projects/${project.id}`, { defaultHostId: ptyHostId });
 
     const state: E2EState = {
       baseURL: E2E_URL,
@@ -418,6 +561,26 @@ export default async function globalSetup(): Promise<void> {
       projectId: project.id,
       projectName: "Demo project",
       workspaceId,
+      releaseBranch: RELEASE_BRANCH,
+      rpcRelease: {
+        workspaceId: rpcReleaseId,
+        path: releasePaths.rpc,
+        sessionId: rpcRelease.id,
+        title: rpcRelease.title,
+      },
+      pty: {
+        hostId: ptyHostId,
+        hostName: "e2e-pty-host",
+        repoPath: ptyRepoPath,
+        checkoutId: ptyMain.checkoutId,
+        release: {
+          workspaceId: ptyReleaseId,
+          path: releasePaths.pty,
+          sessionId: ptyRelease.id,
+          title: ptyRelease.title,
+        },
+        outcomesFile: join(ptyPi.agentDir, "e2e-outcomes.jsonl"),
+      },
       sessions: { long, question },
       tasks: {
         backlog: backlog.id,
@@ -436,7 +599,7 @@ export default async function globalSetup(): Promise<void> {
     process.env.SY_E2E_STATE = stateFile;
   } catch (err) {
     console.error(`[e2e] setup failed; logs kept in ${root}`);
-    await teardown(true);
+    await teardown(true).catch((cleanup) => console.error("[e2e] cleanup failed", cleanup));
     throw err;
   }
 }
