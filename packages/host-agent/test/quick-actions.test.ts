@@ -401,7 +401,8 @@ describe("running", () => {
   });
 
   it("cancel ends the whole process group and leaves a finished run alone", async () => {
-    configure({ id: "a", command: "sleep 30 & echo $! > bg.pid; echo started; wait" });
+    // The PID is the cancellation barrier. Publish it only after the asserted output was written.
+    configure({ id: "a", command: "sleep 30 & echo started; echo $! > bg.pid; wait" });
     const qa = make();
     const runId = await begin(qa, "a");
     await until(() => pidIn("bg.pid") > 0);
