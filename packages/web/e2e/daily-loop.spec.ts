@@ -20,6 +20,7 @@ const DEPLOY = "Allow this change to the deployment script?";
 const FOLLOW_UP = "Allow the follow-up restart?";
 const BLOCK_NOTE = "Why block this change?";
 const RUNNING = "Rollout is running";
+const PLAN = "Implement this plan?";
 
 const notification = (sessionId: string, interactionId: string) =>
   `/code/${sessionId}?interaction=${interactionId}`;
@@ -105,6 +106,180 @@ test.describe("daily loop", { tag: "@smoke" }, () => {
     });
     expect(steps(state, run)).toEqual(["decision:approved", "rollout:stopped"]);
     await expect(visible(page.getByRole("button", { name: "Stop rollout" }))).toHaveCount(0);
+  });
+
+  test("a plan's questions stay in view, and only Submit approves it", async ({
+    page,
+    state,
+    api,
+  }, info) => {
+    const run = `plan-${uid(info)}`;
+    const { id } = await createPtySession(
+      api,
+      state,
+      `Waiting ${run}`,
+      `PORTABLE-PLAN:${run}`,
+      (s) => s.runtime === "waiting_input",
+    );
+    const { id: interactionId } = await pendingRequest(api, id, PLAN);
+    await page.goto(notification(id, interactionId));
+
+    const card = request(page, PLAN);
+    const button = (name: string) => card.getByRole("button", { name, exact: true });
+    const answers = card.getByTestId("form-viewport");
+    const showAnswers = button("Show answers");
+    await expect(answers.or(showAnswers).filter({ visible: true }).first()).toBeVisible();
+    if (await showAnswers.isVisible()) {
+      await capture(page, info, "plan-document");
+      await press(info, showAnswers);
+    } else {
+      const body = card.getByTestId("request-body");
+      expect((await body.boundingBox())!.height).toBeGreaterThanOrEqual(150);
+      await expect(body).toContainText("End of plan.");
+    }
+    /** The question's label and last option are inside its box, and the page never moved. */
+    const inView = async (label: string) => {
+      await expect(answers.getByText(label, { exact: false }).first()).toBeVisible();
+      const m = await answers.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        const rows = [...el.querySelectorAll("legend, label")].map((r) =>
+          r.getBoundingClientRect(),
+        );
+        const footer = el.parentElement!.lastElementChild!.getBoundingClientRect();
+        const scrolled: string[] = [];
+        for (let p = el.parentElement; p; p = p.parentElement)
+          if (p.scrollTop !== 0) scrolled.push(p.className);
+        return {
+          fits: el.scrollHeight <= el.clientHeight + 1,
+          top: rows[0]!.top - box.top,
+          below: rows.at(-1)!.bottom - box.bottom,
+          footerOver: footer.top - box.bottom,
+          footerEnd: footer.bottom - innerHeight,
+          tall: box.height,
+          scrolled,
+        };
+      });
+      expect(m.scrolled).toEqual([]);
+      expect(m.top).toBeGreaterThanOrEqual(-1);
+      expect(m.footerOver).toBeGreaterThanOrEqual(-1);
+      expect(m.footerEnd).toBeLessThanOrEqual(0);
+      expect(m.tall).toBeGreaterThan(40);
+      if (m.fits) expect(m.below).toBeLessThanOrEqual(1);
+    };
+    await inView("Model");
+    await press(info, button("Next"));
+    await inView("Effort");
+    await capture(page, info, "plan-effort");
+    await answers.locator("label").filter({ hasText: "xhigh" }).click();
+    expect(await page.evaluate(() => document.scrollingElement!.scrollTop)).toBe(0);
+    await press(info, button("Next"));
+    await inView("Context");
+    await press(info, button("Next"));
+    await inView(PLAN);
+
+    // Nothing is chosen for the reader, and Submit says so.
+    await press(info, button("Submit"));
+    await expect(card.getByRole("alert")).toBeVisible();
+    await answers.locator("label").filter({ hasText: "Implement this plan" }).click();
+    await capture(page, info, "plan-action");
+    // Back and Next again with Implement chosen: moving between questions sends nothing.
+    await press(info, button("Back"));
+    await inView("Context");
+    await press(info, button("Next"));
+    await inView(PLAN);
+    await page.waitForTimeout(500);
+    expect(outcomes(state, run)).toEqual([]);
+
+    // Away and back keeps the answers.
+    await press(info, visible(page.getByRole("button", { name: "View conversation" })));
+    await press(info, visible(page.getByRole("button", { name: "Respond", exact: true })));
+    if (await showAnswers.isVisible()) await press(info, showAnswers);
+    await inView(PLAN);
+    await press(info, button("Submit"));
+    await expect(transcript(page, "Result: Plan: implement.")).toBeInViewport({ timeout: 30_000 });
+    expect(outcomes(state, run)).toEqual([
+      expect.objectContaining({
+        step: "plan",
+        outcome: "implement",
+        values: expect.objectContaining({ model: "m0", effort_m0: "xhigh", context_m0: "keep" }),
+      }),
+    ]);
+    await capture(page, info, "plan-after");
+
+    // The conversation is where it was, and takes the next message.
+    await expect(visible(page.getByRole("button", { name: /^Tools/ })).first()).toBeInViewport();
+    const box = visible(page.getByRole("textbox", { name: "Message to Pi" }));
+    await expect(box).toBeInViewport();
+    await box.fill(`next ${run}`);
+    await press(info, page.getByRole("button", { name: "Send", exact: true }));
+    await expect(transcript(page, `Received: next ${run}`)).toBeInViewport({ timeout: 30_000 });
+  });
+
+  test("commands, output and tables are colored, readable and stay in their column", async ({
+    page,
+    state,
+    api,
+  }, info) => {
+    const { id } = await createPtySession(
+      api,
+      state,
+      `Samples ${uid(info)}`,
+      "CODE-SAMPLES please",
+    );
+    await page.goto(`/code/${id}`);
+    await expect(transcript(page, "Check finished.")).toBeVisible({ timeout: 30_000 });
+    const scroller = page.getByTestId("transcript");
+    // The turn is folded into one line: open it, so that what is measured is on screen.
+    const work = scroller.getByTestId("work-row").locator("> summary");
+    if ((await work.count()) > 0) await press(info, work.first());
+    // More than one color in what the eye reads as code: computed, whatever the theme.
+    const colors = (text: string) =>
+      scroller
+        .locator(".pifi-code")
+        .filter({ hasText: text })
+        .first()
+        .evaluate(
+          (el) =>
+            new Set(
+              [...el.querySelectorAll("code span[style]")].map((s) => getComputedStyle(s).color),
+            ).size,
+        );
+    await expect.poll(() => colors("def total")).toBeGreaterThan(1);
+    await expect.poll(() => colors("int main")).toBeGreaterThan(1);
+
+    const tables = scroller.getByTestId("horizontal-overflow");
+    await expect(tables).toHaveCount(2);
+    const overflow = (i: number) => tables.nth(i).evaluate((e) => e.scrollWidth - e.clientWidth);
+    // Prose wraps; only the table that cannot fit scrolls, inside its own box.
+    expect(await overflow(0)).toBeLessThanOrEqual(1);
+    if (isMobile(info)) {
+      await expect(tables.nth(1)).toHaveAttribute("data-overflow-end", "true");
+      await tables.nth(1).evaluate((e) => {
+        e.scrollLeft = e.scrollWidth;
+      });
+      await expect(tables.nth(1)).toHaveAttribute("data-overflow-end", "false");
+      await expect(tables.nth(1)).toHaveAttribute("data-overflow-start", "true");
+    }
+    expect(await scroller.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
+
+    await tables.first().scrollIntoViewIfNeeded();
+    await capture(page, info, "tables");
+    const row = visible(page.getByTestId("tool-row")).first();
+    await press(info, row.getByRole("button").first());
+    const command = visible(page.locator(".pifi-code").filter({ hasText: "enumerate" })).first();
+    await expect
+      .poll(() =>
+        command.evaluate(
+          (el) =>
+            new Set(
+              [...el.querySelectorAll("code span[style]")].map((s) => getComputedStyle(s).color),
+            ).size,
+        ),
+      )
+      .toBeGreaterThan(2);
+    await capture(page, info, "code");
+    await page.emulateMedia({ colorScheme: "dark" });
+    await capture(page, info, "code-dark");
   });
 
   test("blocking with a note runs nothing and tells Pi why", async ({ page, state, api }, info) => {

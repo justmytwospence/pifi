@@ -175,7 +175,9 @@ test.describe("sessions that start sessions", () => {
     const separator = page.getByRole("separator", { name: "Resize tools" });
     await separator.focus();
     await page.keyboard.press("Home");
-    const scroller = inspector.locator("[data-scroll-root]").filter({ has: tools });
+    const scroller = inspector
+      .locator("[data-scroll-root]")
+      .filter({ has: page.getByTestId("tools") });
     expect(await scroller.evaluate((n) => n.scrollHeight > n.clientHeight)).toBe(true);
     expect(await scroller.evaluate((n) => n.scrollWidth <= n.clientWidth)).toBe(true);
     // A family is running work: its view is in the first group, whole.
@@ -188,7 +190,7 @@ test.describe("sessions that start sessions", () => {
     await tools.hover();
     await page.mouse.wheel(0, 2000);
     await expect(last).toBeInViewport({ ratio: 1 });
-    const search = tools.getByRole("searchbox", { name: "Search tools" });
+    const search = page.getByRole("searchbox", { name: "Search tools" });
     await search.fill("subagents");
     await expect(last).toHaveCount(0);
     await sessions.click();

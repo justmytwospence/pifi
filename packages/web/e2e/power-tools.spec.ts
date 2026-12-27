@@ -198,7 +198,7 @@ test("runs a command the host's owner named, after it is confirmed", async ({
   // Named by what it does: Tools finds it without knowing where it is.
   await page.getByRole("button", { name: "Tools", exact: true }).click();
   const tools = page.getByTestId("tools");
-  await tools.getByRole("searchbox", { name: "Search tools" }).fill("scripts");
+  await page.getByRole("searchbox", { name: "Search tools" }).fill("scripts");
   await expect(tools.getByRole("button", { name: /^Files\b/ })).toHaveCount(0);
   await tools.getByRole("button", { name: "Quick Actions" }).click();
   await page.getByRole("button", { name: "Run Git status" }).click();

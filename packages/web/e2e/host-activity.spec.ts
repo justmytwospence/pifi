@@ -64,7 +64,7 @@ test("@smoke session host queue shows read-only job details", async ({
     if (request.url().includes("/api/") && !["GET", "HEAD"].includes(request.method()))
       writes.push(`${request.method()} ${new URL(request.url()).pathname}`);
   });
-  await page.getByRole("button", { name: "Host queue" }).click();
+  await page.locator('[data-panel="task"]').getByRole("button", { name: "Host queue" }).click();
   const dialog = page.getByRole("dialog", { name: "Host queue" });
   await expect(dialog.getByText("CPU 25% of 8", { exact: false })).toBeVisible();
   const own = dialog.getByRole("button", { name: /My project · Own job/ });

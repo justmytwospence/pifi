@@ -52,12 +52,11 @@ test.describe("GitHub PR view", () => {
     const details = page.getByTestId("inspector");
     await expect(details).toContainText("No pull request is associated with this branch.");
     if (viewportOf(info) !== "mobile") {
-      // Tools beside the chat, then Details again: no pull request, so none is listed.
+      // Tools lists the rest under Details: no pull request, so none is there.
       await page.getByRole("button", { name: "Tools", exact: true }).click();
       const tools = page.getByTestId("tools");
       await expect(tools.getByRole("button", { name: /^Changes\b/ })).toBeVisible();
       await expect(tools.getByRole("button", { name: /^PR\b/ })).toHaveCount(0);
-      await tools.getByRole("button", { name: /^Details\b/ }).click();
     }
     value = fresh({
       status: "error",
@@ -374,6 +373,7 @@ test.describe("GitHub PR view", () => {
       await expect(view).toHaveCount(0);
     };
     if (mobile) await toChat();
+    else await view.getByRole("button", { name: /^PR\b/, expanded: true }).click();
     await openTool(page, "Details");
     await expect(view).toHaveAttribute("data-view", "task");
     const otherView = calls;
@@ -389,7 +389,7 @@ test.describe("GitHub PR view", () => {
     if (mobile) {
       await back.click();
       await toChat();
-    } else await page.getByRole("button", { name: "Close Pull request", exact: true }).click();
+    } else await page.getByRole("button", { name: "Close sidebar", exact: true }).click();
     await expect(view).toHaveCount(0);
     const closed = calls;
     await page.clock.fastForward(180_000);

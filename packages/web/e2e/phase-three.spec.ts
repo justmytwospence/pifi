@@ -362,6 +362,8 @@ test.describe("phase three real-stack verification (model and GitHub are fake)",
       await expect(view).toHaveCount(0);
     };
     if (isMobile) await toChat();
+    // The sidebar keeps every open view: the pull request is off screen once it is closed.
+    else await view.getByRole("button", { name: /^PR\b/, expanded: true }).click();
     await selectView(page, "Details");
     const unselected = refreshes;
     await page.clock.fastForward(180_000);
@@ -372,7 +374,7 @@ test.describe("phase three real-stack verification (model and GitHub are fake)",
     if (isMobile) {
       await page.getByRole("button", { name: "Back", exact: true }).click();
       await toChat();
-    } else await page.getByRole("button", { name: "Close Pull request", exact: true }).click();
+    } else await page.getByRole("button", { name: "Close sidebar", exact: true }).click();
     await expect(view).toHaveCount(0);
     const closed = refreshes;
     await page.clock.fastForward(180_000);

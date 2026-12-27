@@ -140,17 +140,17 @@ test.describe("desktop coding view", () => {
     expect(await width(page, "conversation")).toBeGreaterThanOrEqual(420);
 
     // Nothing is beside the chat until it is asked for.
-    await expect(page.getByTestId("session-reader")).toHaveCount(0);
+    await expect(page.getByTestId("inspector")).toHaveCount(0);
     await openChanges(page);
     const tools = page.getByRole("separator", { name: "Resize tools" });
     if (viewportOf(info) === "desktop") {
-      expect(await width(page, "session-reader")).toBe(380);
+      expect(await width(page, "inspector")).toBe(380);
       await tools.focus();
       await page.keyboard.press("End");
       await expect(tools).toHaveAttribute("aria-valuenow", "600");
-      expect(await width(page, "session-reader")).toBe(600);
+      expect(await width(page, "inspector")).toBe(600);
       await page.keyboard.press("Home");
-      expect(await width(page, "session-reader")).toBe(320);
+      expect(await width(page, "inspector")).toBe(320);
       expect(await width(page, "conversation")).toBeGreaterThanOrEqual(420);
     } else {
       // Compact: no three-pane squeeze; it is a drawer over the chat, not a pane.
@@ -171,7 +171,7 @@ test.describe("desktop coding view", () => {
       await openChanges(page);
       const navBox = (await navigator.boundingBox())!;
       const convBox = (await conversation.boundingBox())!;
-      const readerBox = (await page.getByTestId("session-reader").boundingBox())!;
+      const readerBox = (await page.getByTestId("inspector").boundingBox())!;
       expect(Math.round(convBox.x - navBox.x - navBox.width)).toBe(6);
       expect(Math.round(readerBox.x - convBox.x - convBox.width)).toBe(6);
       expect(Math.abs(navBox.y - convBox.y)).toBeLessThanOrEqual(1);
@@ -277,10 +277,10 @@ test.describe("desktop coding view", () => {
     if (viewportOf(info) === "desktop") {
       expect(await width(page, "conversation")).toBeLessThan(before);
       await expect(page.getByTestId("composer")).toBeVisible();
-      await page.getByRole("button", { name: "Close Changes", exact: true }).click();
+      await page.getByRole("button", { name: "Close sidebar", exact: true }).click();
     } else {
       // Compact: a temporary drawer over the conversation.
-      const drawer = page.getByRole("dialog", { name: "Changes" });
+      const drawer = page.getByRole("dialog", { name: "Tools" });
       await expect(drawer.getByTestId("inspector")).toBeVisible();
       await expect(drawer.locator(":focus")).toHaveCount(1);
       await page.keyboard.press("Escape");
@@ -524,15 +524,12 @@ test.describe("desktop coding view", () => {
     await expect(composer.getByRole("button", { name: "Stop" })).toBeVisible();
     await box.fill(text);
     // Steer or Queue is chosen in sight, and Send is named for what it will do.
-    const modes = composer.getByRole("group", { name: "While Pi works" });
+    const queue = composer.getByRole("switch", { name: "Queue instead of steer" });
     const send = composer.getByTestId("send");
-    await expect(modes.getByRole("button", { name: "Queue" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    await modes.getByRole("button", { name: "Steer" }).click();
+    await expect(queue).toBeChecked();
+    await queue.click();
     await expect(send).toHaveAccessibleName("Steer");
-    await modes.getByRole("button", { name: "Queue" }).click();
+    await queue.click();
     await expect(send).toHaveAccessibleName("Queue message");
     await composer.getByRole("button", { name: "Queue message" }).click();
     await expect.poll(() => prompts.length).toBe(1);
@@ -794,9 +791,8 @@ test.describe("desktop coding view", () => {
         "aria-pressed",
         "true",
       );
-      // One thing is read at a time: Back returns to the tree as it was left. A second single
-      // click replaces the preview tab instead of adding one.
-      await page.getByRole("button", { name: "Back in workspace" }).click();
+      // The tree stays beside the file. A second single click replaces the preview tab instead of
+      // adding one.
       await expect(wide).toBeVisible();
       await tree.getByRole("treeitem", { name: /^docs/ }).click();
       await tree.getByRole("treeitem", { name: /guide\.md/ }).click();
@@ -854,10 +850,8 @@ test.describe("desktop coding view", () => {
     const viewer = page.getByTestId("document-view");
     await expect(viewer.getByRole("heading", { name: "wide.ts" })).toBeVisible();
     await openChanges(page);
-    const back = page.getByRole("button", { name: "Back in workspace" });
-    await back.click();
+    // Neither the file nor its tree makes way for another view.
     await expect(viewer.getByRole("heading", { name: "wide.ts" })).toBeVisible();
-    await back.click();
     await expect(tree.getByRole("treeitem", { name: /wide\.ts/ })).toBeVisible();
     expect(diffs).toHaveLength(1);
   });
@@ -979,9 +973,9 @@ test.describe("desktop coding view", () => {
     const viewer = page.getByTestId("document-view");
     await inspector.getByRole("button", { name: /src\/wide\.ts/ }).click();
     await expect(viewer.getByRole("region", { name: "Diff of src/wide.ts" })).toBeVisible();
-    // The diff takes the list's place; on compact the drawer closes to show it.
-    await expect(inspector).toBeHidden();
-    if (compact) await expect(page.getByRole("dialog", { name: "Changes" })).toHaveCount(0);
+    // The list stays beside the diff; on compact the drawer closes to show it.
+    if (compact) await expect(page.getByRole("dialog", { name: "Tools" })).toHaveCount(0);
+    else await expect(inspector).toBeVisible();
 
     const tabs = page.getByRole("tablist", { name: "Open files" }).getByRole("tab");
     await expect(tabs).toHaveCount(2);
@@ -1009,7 +1003,11 @@ test.describe("desktop coding view", () => {
       // Without room beside the chat, the tabs stay over it.
       await expect(tabs).toHaveCount(2);
       await tabs.nth(1).click();
-    } else await openTool(page, "Open files");
+    } else {
+      await openTool(page, "Open files");
+      // Without the sidebar there is room for the diff beside the chat.
+      await page.getByRole("button", { name: "Close sidebar" }).click();
+    }
     await expect(viewer).toBeVisible();
     await expect(tabs).toHaveCount(2);
 
@@ -1052,20 +1050,20 @@ test.describe("desktop coding view", () => {
     }
     // Nothing backs a pull request here, so none is offered.
     await expect(tools.getByRole("button", { name: /^PR\b/ })).toHaveCount(0);
-    const search = tools.getByRole("searchbox", { name: "Search tools" });
+    const search = page.getByRole("searchbox", { name: "Search tools" });
     await search.fill("commits");
     await expect(tools.getByRole("button", { name: /^Files\b/ })).toHaveCount(0);
     await expect(tools.getByRole("button", { name: /^History\b/ })).toBeVisible();
     await search.press("Enter");
     const inspector = page.getByTestId("inspector");
     await expect(inspector.getByRole("list", { name: "Commit graph" })).toBeVisible();
-    // Back is the list again, with the search as it was; then nothing that matches.
-    await page.getByRole("button", { name: "Back in workspace" }).click();
-    await expect(search).toHaveValue("commits");
+    // The view opened in the list, which shows everything again; then nothing that matches.
+    await expect(search).toHaveValue("");
+    await expect(tools.getByRole("button", { name: /^Files\b/ })).toBeVisible();
     await search.fill("nothing is called this");
     await expect(tools.getByText("No matching tools")).toBeVisible();
     if (viewportOf(info) === "compact") await page.keyboard.press("Escape");
-    else await page.getByRole("button", { name: "Close Tools", exact: true }).click();
+    else await page.getByRole("button", { name: "Close sidebar", exact: true }).click();
     await expect(inspector).toHaveCount(0);
   });
 
@@ -1145,6 +1143,7 @@ test.describe("desktop coding view", () => {
   test("palette inspects a scoped issue without starting it", async ({ page, state }) => {
     const fixture = await launcherFixture(page, state.projectId);
     await page.goto("/code");
+    await expect(page.getByTestId("navigator")).toBeVisible();
     await page.keyboard.press("ControlOrMeta+k");
     const palette = page.getByRole("dialog", { name: "Command palette" });
     await palette.getByRole("combobox", { name: "Search" }).fill("Launcher fixture 1");

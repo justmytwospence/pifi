@@ -151,6 +151,54 @@ test.describe("Sessions navigator header", () => {
     await expect(open.getByTestId("row-outside")).toHaveCount(0);
   });
 
+  test("rows run from edge to edge, and the host menu stays inside the window @smoke", async ({
+    page,
+    state,
+  }, info) => {
+    test.skip(viewportOf(info) === "mobile", "A phone picks a host in a sheet");
+    await page.goto(`/code/${state.sessions.long}`);
+    const nav = page.getByTestId("navigator");
+    const rows = nav.getByTestId("session-row");
+    await expect(rows.first()).toBeVisible();
+    // One list with rules: no row is inset, rounded or framed, the open one included.
+    const shapes = await rows.evaluateAll((els) =>
+      els.map((e) => {
+        const s = getComputedStyle(e);
+        const r = e.getBoundingClientRect();
+        return [Math.round(r.left), Math.round(r.width), s.borderRadius, s.boxShadow].join("|");
+      }),
+    );
+    expect(new Set(shapes).size).toBe(1);
+    expect(shapes[0]).toMatch(/\|0px\|none$/);
+    const box = (await nav.boundingBox())!;
+    expect((await rows.first().boundingBox())!.width).toBeGreaterThan(box.width - 4);
+
+    const { width } = page.viewportSize()!;
+    for (const height of [page.viewportSize()!.height, 420]) {
+      await page.setViewportSize({ width, height });
+      await page.getByTestId("host-filter").click();
+      const menu = page.getByRole("menu", { name: "Host and scope" });
+      await expect(menu).toBeVisible();
+      // Every corner is the menu itself: nothing covers or cuts it.
+      const corners = await menu.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return [
+          [r.left + 6, r.top + 6],
+          [r.right - 6, r.top + 6],
+          [r.left + 6, r.bottom - 6],
+          [r.right - 6, r.bottom - 6],
+        ].map(([x, y]) => el.contains(document.elementFromPoint(x!, y!)));
+      });
+      expect(corners).toEqual([true, true, true, true]);
+      const at = (await menu.boundingBox())!;
+      expect(at.x).toBeGreaterThanOrEqual(8);
+      expect(at.y + at.height).toBeLessThanOrEqual(height - 8 + 1);
+      await page.keyboard.press("Escape");
+      await expect(menu).toHaveCount(0);
+      await expect(page.getByTestId("host-filter")).toBeFocused();
+    }
+  });
+
   test("one search and one menu above the first session; Reset filters clears both", async ({
     page,
     api,

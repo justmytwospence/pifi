@@ -221,7 +221,7 @@ test.describe("shared behavior", () => {
     }
   });
 
-  test("the rail is Sessions, Projects and More at one width, each labeled", async ({
+  test("the rail lists every destination at one width, each labeled @smoke", async ({
     page,
     signIn,
   }, info) => {
@@ -240,16 +240,28 @@ test.describe("shared behavior", () => {
     const before = await mainX();
     expect(before).toBeLessThanOrEqual(80);
     const items = rail.getByRole("listitem").getByRole("link");
-    await expect(items).toHaveCount(3);
-    for (const [i, label] of ["Sessions", "Projects", "More"].entries()) {
-      await expect(items.nth(i).getByText(label, { exact: true })).toBeVisible();
+    const names = [
+      ...["Sessions", "Projects", "Activity", "Board", "Automations"],
+      ...["Tasks", "Queue", "Time", "Settings"],
+    ];
+    await expect(items).toHaveCount(names.length);
+    for (const [i, name] of names.entries()) {
+      await items.nth(i).scrollIntoViewIfNeeded();
+      await expect(items.nth(i)).toHaveAccessibleName(new RegExp(`^${name}\\b`));
+      await expect(items.nth(i)).toBeInViewport({ ratio: 0.9 });
+      const label = items.nth(i).getByText(name === "Automations" ? "Auto" : name, { exact: true });
+      // Whole, not cut off by the narrow rail.
+      expect(await label.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
     }
+    await expect(rail.getByRole("link", { name: "More" })).toHaveCount(0);
     await expect(rail.getByRole("button", { name: /navigation labels/ })).toHaveCount(0);
     await expect(items.nth(1)).toHaveAttribute("aria-current", "page");
-    // More stands for the pages under it.
     await page.goto("/board");
     await settled(page);
-    await expect(items.nth(2)).toHaveAttribute("aria-current", "page");
+    await expect(items.nth(3)).toHaveAttribute("aria-current", "page");
+    // The phone's More page is Settings here.
+    await page.goto("/more");
+    await expect(page).toHaveURL(/\/settings/);
     expect(await mainX()).toBe(before);
   });
 
@@ -258,7 +270,7 @@ test.describe("shared behavior", () => {
     await signIn();
     await page.goto("/code");
     await settled(page);
-    // Projects is fetched ahead in idle time; the chunk to lose is the one More asks for.
+    // Projects is fetched ahead in idle time; the chunk to lose is the one Queue asks for.
     await page.waitForLoadState("networkidle");
     await page.evaluate(() => {
       (window as unknown as { __m: number }).__m = 1;
@@ -271,9 +283,9 @@ test.describe("shared behavior", () => {
     });
     await page
       .getByRole("navigation", { name: "Primary" })
-      .getByRole("link", { name: "More" })
+      .getByRole("link", { name: "Queue" })
       .click();
-    await expect(page.getByRole("heading", { name: "More", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Queue", exact: true })).toBeVisible();
     expect(aborted).toBe(true);
     expect(await page.evaluate(() => (window as unknown as { __m?: number }).__m)).toBeUndefined();
   });
@@ -290,15 +302,19 @@ test.describe("shared behavior", () => {
     await box.blur();
     if (isMobile(info)) await page.getByRole("link", { name: "Back to sessions" }).click();
     const nav = page.getByRole("navigation", { name: "Primary" });
-    await nav.getByRole("link", { name: "More" }).click();
-    await page
-      .getByRole("main")
-      .getByRole("link", { name: /^Board\b/ })
-      .click();
+    if (isMobile(info)) {
+      await nav.getByRole("link", { name: "More" }).click();
+      await page
+        .getByRole("main")
+        .getByRole("link", { name: /^Board\b/ })
+        .click();
+    } else await nav.getByRole("link", { name: "Board" }).click();
     await expect(page.getByTestId("workboard")).toBeVisible();
     await page.goBack();
-    await expect(page).toHaveURL(/\/more$/);
-    await page.goBack();
+    if (isMobile(info)) {
+      await expect(page).toHaveURL(/\/more$/);
+      await page.goBack();
+    }
     // Back replaced the session with the list, so reopen the session from it.
     if (isMobile(info)) {
       await page

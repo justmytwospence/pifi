@@ -37,6 +37,57 @@ test.describe("workspace", () => {
     await signIn();
   });
 
+  test("Files and Changes stay open together while a file is read @smoke", async ({
+    page,
+    state,
+  }, info) => {
+    test.skip(viewportOf(info) !== "desktop", "Wide layout only");
+    await page.goto(`/code/${state.sessions.long}`);
+    const inspector = await openTool(page, "Files");
+    await page
+      .getByTestId("conversation")
+      .getByRole("button", { name: /^Changes/ })
+      .click();
+    const tree = inspector.getByRole("tree", { name: "Workspace files" });
+    const changes = inspector.getByRole("list", { name: "Changed files" });
+    await expect(tree).toBeInViewport({ ratio: 0.3 });
+    await expect(changes).toBeInViewport({ ratio: 0.3 });
+    // The rest of the list is still there, and the chat beside it.
+    await expect(
+      page.getByTestId("tools").getByRole("button", { name: /^History/ }),
+    ).toBeInViewport();
+    await expect(page.getByTestId("transcript")).toBeVisible();
+    const sidebar = page.getByRole("complementary", { name: "Tools" });
+    if (process.env.PIFI_JOURNEY_SCREENSHOTS)
+      await page.screenshot({
+        path: `${process.env.PIFI_JOURNEY_SCREENSHOTS}/${info.project.name}-sidebar.png`,
+      });
+
+    // A file is read in the main area; neither view goes away.
+    await tree.getByRole("treeitem", { name: /^src/ }).click();
+    await tree.getByRole("treeitem", { name: /wide\.ts/ }).click();
+    await expect(page.getByTestId("document-view")).toBeVisible();
+    await expect(tree).toBeVisible();
+    await expect(changes).toBeVisible();
+
+    // Resized by keyboard, closed one at a time, and as it was after another session.
+    const handle = inspector.getByRole("separator", { name: "Resize Files" });
+    const before = Number(await handle.getAttribute("aria-valuenow"));
+    await handle.focus();
+    await page.keyboard.press("ArrowUp");
+    await expect(handle).toHaveAttribute("aria-valuenow", String(before - 16));
+    await inspector.getByRole("button", { name: /^Changes/, expanded: true }).click();
+    await expect(changes).toBeHidden();
+    await expect(tree).toBeVisible();
+    await select(page, state.rpcRelease.sessionId);
+    await expect(sidebar).toHaveCount(0);
+    await select(page, state.sessions.long);
+    await expect(tree.getByRole("treeitem", { name: /wide\.ts/ })).toBeVisible();
+    await expect(handle).toHaveAttribute("aria-valuenow", String(before - 16));
+    await page.getByRole("button", { name: "Close sidebar" }).click();
+    await expect(sidebar).toHaveCount(0);
+  });
+
   test("a file opens beside the conversation and returns to it @smoke", async ({
     page,
     state,
@@ -44,7 +95,9 @@ test.describe("workspace", () => {
     test.skip(viewportOf(info) !== "desktop", "Wide layout only");
     const { tree, viewer } = await openWideFile(page, state.sessions.long);
     await expect(viewer.getByRole("heading", { name: "wide.ts" })).toBeVisible();
-    // Both readable at once: the chat and the document, which took its tree's place.
+    // Beside the sidebar the file has the main area. Without it, both are readable at once.
+    await expect(page.getByTestId("transcript")).toBeHidden();
+    await page.getByRole("button", { name: "Close sidebar" }).click();
     const conversation = page.getByTestId("conversation");
     await expect(conversation.getByTestId("transcript")).toBeVisible();
     await expect(conversation.getByTestId("composer")).toBeVisible();
@@ -60,6 +113,8 @@ test.describe("workspace", () => {
     await expect(viewer).toBeHidden();
     await page.getByRole("button", { name: "Forward in workspace" }).click();
     await expect(viewer.getByRole("heading", { name: "wide.ts" })).toBeVisible();
+    // The sidebar came back with its tree: put it away again.
+    await page.getByRole("button", { name: "Close sidebar" }).click();
     await expect(tree).toBeHidden();
 
     // Document in main pane: the older placement, the chat one tab away; and back.
@@ -178,7 +233,7 @@ test.describe("workspace", () => {
     await expect(transcript).toBeVisible();
     // No room beside: a view is a drawer, and a document takes the chat's place behind a tab.
     await openTool(page, "Files");
-    const drawer = page.getByRole("dialog", { name: "Files" });
+    const drawer = page.getByRole("dialog", { name: "Tools" });
     await expect(drawer.getByTestId("inspector")).toBeVisible();
     await drawer.getByRole("treeitem", { name: /^docs/ }).click();
     await drawer.getByRole("treeitem", { name: /guide\.md/ }).click();

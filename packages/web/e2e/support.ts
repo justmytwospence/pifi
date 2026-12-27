@@ -145,9 +145,10 @@ export async function pendingRequest(
 
 export interface Outcome {
   id: string;
-  step: "decision" | "second" | "rollout";
+  step: "decision" | "second" | "rollout" | "plan";
   outcome: string;
   note?: string;
+  values?: Record<string, unknown>;
 }
 
 /** What the portable fixture extension was answered for one run. */

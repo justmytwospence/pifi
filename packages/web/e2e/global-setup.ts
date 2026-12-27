@@ -114,6 +114,22 @@ export const MOCK_SCRIPT: MockScript = [
     reply: (req) => rollout(req.lastText, true),
   },
   {
+    when: when.userSays("PORTABLE-PLAN:"),
+    reply: (req) => {
+      const id = /PORTABLE-PLAN:([a-z0-9-]+)/.exec(req.lastText)?.[1];
+      if (!id) throw new Error("The plan fixture prompt needs a run id");
+      return { toolCalls: [{ name: "fixture_plan", arguments: { id } }] };
+    },
+  },
+  { when: when.toolResult("fixture_plan"), reply: (req) => ({ text: `Result: ${req.lastText}` }) },
+  {
+    when: when.userSays("CODE-SAMPLES"),
+    reply: () => ({
+      text: CODE_SAMPLES,
+      toolCalls: [{ name: "bash", arguments: { command: HEREDOC } }],
+    }),
+  },
+  {
     when: when.toolResult("fixture_rollout"),
     reply: (req) => ({ text: `Rollout result: ${req.lastText}` }),
   },
@@ -134,6 +150,24 @@ export const MOCK_SCRIPT: MockScript = [
     reply: (req) => ({ text: `Received: ${req.lastText.slice(0, 200)}` }),
   },
 ];
+
+/** Prints ripgrep's `path:line:source` lines: an embedded script and recognizable output. */
+const HEREDOC = [
+  "set -e; python3 - <<'PY'",
+  "import json",
+  'for n, line in enumerate(["export const total = 3;", "return total;"], 1):',
+  '    print(f"src/sum.ts:{n}:{line}")',
+  "PY",
+].join("\n");
+
+const CODE_SAMPLES = [
+  "Narrow table:",
+  "| Step | What happens |\n| --- | --- |\n| Build | The release is assembled from the notes, checked for missing entries and put aside for review. |\n| Ship | Nothing moves until someone says so. |",
+  "Wide table:",
+  `| ${Array.from({ length: 12 }, (_, i) => `Column${i + 1}`).join(" | ")} |\n|${" --- |".repeat(12)}\n| ${Array.from({ length: 12 }, (_, i) => `value_${i + 1}_identifier`).join(" | ")} |`,
+  "```py\ndef total(items):\n    return sum(items)  # all of them\n```",
+  "```c++\nint main() { return 0; }\n```",
+].join("\n\n");
 
 function rollout(text: string, successor: boolean) {
   const id = /PORTABLE-(?:ROLLOUT|SUCCESSOR):([a-z0-9-]+)/.exec(text)?.[1];

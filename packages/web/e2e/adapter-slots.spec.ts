@@ -24,7 +24,7 @@ test("session-scoped slots, Tools, palette and namespaced form", async ({
   /** Leave what is open for the chat, a page at a time on a phone. */
   const toChat = async () => {
     if (!mobile) {
-      await page.getByRole("button", { name: /^Close (Tools|Slots)/ }).click();
+      await page.getByRole("button", { name: "Close sidebar" }).click();
     } else {
       await page.getByRole("button", { name: "Back", exact: true }).click();
       await page.getByRole("button", { name: /^Back to chat/ }).click();
@@ -77,7 +77,7 @@ test("session-scoped slots, Tools, palette and namespaced form", async ({
     inspector.getByRole("region", { name: "Panels" }).getByText("Slots details"),
   ).toHaveCount(0);
   if (mobile) await toChat();
-  else await page.getByRole("button", { name: "Close Details", exact: true }).click();
+  else await page.getByRole("button", { name: "Close sidebar", exact: true }).click();
 
   // The composer keeps trackers behind one summary that says something is running.
   const trackers = page.getByLabel("Trackers");
@@ -144,7 +144,8 @@ test("session-scoped slots, Tools, palette and namespaced form", async ({
   await expect(confirmation).toContainText("Confirm fixture action");
   await confirmation.getByRole("button", { name: "Cancel" }).click();
   await expect(confirmation).toHaveCount(0);
-  const search = (await openTools(page)).getByRole("searchbox", { name: "Search tools" });
+  await openTools(page);
+  const search = page.getByRole("searchbox", { name: "Search tools" });
   await search.fill("fixture-slots");
   await page
     .getByTestId("tools")
@@ -162,7 +163,7 @@ test("session-scoped slots, Tools, palette and namespaced form", async ({
   for (const name of [/^Slots details\b/, /^Slots tracker\b/, /^Slots palette\b/, /^Slots frame\b/])
     await expect(page.getByTestId("tools").getByRole("button", { name })).toHaveCount(0);
   if (mobile) await page.getByRole("button", { name: /^Back to chat/ }).click();
-  else await page.getByRole("button", { name: "Close Tools", exact: true }).click();
+  else await page.getByRole("button", { name: "Close sidebar", exact: true }).click();
   await expect(trackers.getByText("Slots ready")).toHaveCount(0);
   await expect(trackers.getByRole("button", { name: /Slots tracker/ })).toHaveCount(0);
 });

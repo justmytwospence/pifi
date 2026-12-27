@@ -3,7 +3,8 @@
  * `pifi.remote-ui.v1` probe (`present`) and Pi's own `setWidget` text. `fixture_rollout` asks
  * for a decision, shows progress and offers to stop it (or, with `successor`, asks for a second
  * decision). Every answer it actually receives is appended to `e2e-outcomes.jsonl` in the Pi
- * agent directory; nothing is assumed when there is no answer.
+ * agent directory; nothing is assumed when there is no answer. `fixture_plan` shows a plan the
+ * way pi-plan-mode does: the document, then one form of model, effort, context and action.
  */
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";
@@ -75,6 +76,98 @@ const stopRequest = {
   },
 };
 
+const PLAN_MODELS = [
+  { name: "Fixture Large", note: "planned it", efforts: ["low", "medium", "high", "xhigh", "max"] },
+  { name: "Fixture Small", efforts: ["low", "high"] },
+  { name: "Fixture Plain", efforts: [] },
+];
+
+/** The shape of pi-plan-mode's `ApprovalPicker.portable`, with a harmless plan. */
+export function planReview(id) {
+  const fields = [
+    {
+      kind: "select",
+      name: "model",
+      label: "Model",
+      options: PLAN_MODELS.map((m, i) => ({
+        value: `m${i}`,
+        label: m.name,
+        ...(m.note ? { description: m.note } : {}),
+      })),
+      initial: "m0",
+    },
+  ];
+  PLAN_MODELS.forEach((m, i) => {
+    const showIf = { field: "model", values: [`m${i}`] };
+    if (m.efforts.length)
+      fields.push({
+        kind: "select",
+        name: `effort_m${i}`,
+        label: "Effort",
+        options: ["default", ...m.efforts].map((v) => ({ value: v, label: v })),
+        initial: "default",
+        showIf,
+      });
+    fields.push({
+      kind: "select",
+      name: `context_m${i}`,
+      label: "Context (12k tokens)",
+      options: [
+        { value: "keep", label: "Keep conversation" },
+        { value: "clear", label: "Compact to plan" },
+      ],
+      initial: "keep",
+      showIf,
+    });
+  });
+  const title = "Implement this plan?";
+  fields.push(
+    {
+      kind: "select",
+      name: "action",
+      label: title,
+      options: [
+        { value: "implement", label: "Implement this plan" },
+        { value: "edit", label: "Edit plan" },
+        { value: "save", label: "Save for later" },
+        { value: "keep", label: "Keep planning" },
+      ],
+    },
+    {
+      kind: "text",
+      name: "feedback",
+      label: "What should change?",
+      multiline: true,
+      showIf: { field: "action", values: ["keep"] },
+    },
+  );
+  const sections = Array.from(
+    { length: 8 },
+    (_, i) =>
+      `## Step ${i + 1}\n\n${"Check the release notes before anything moves. ".repeat(6)}\n\n- \`docs/step-${i + 1}.md\``,
+  );
+  return {
+    version: 1,
+    title,
+    kind: "plan",
+    display: "full",
+    presentation: {
+      t: "section",
+      children: [
+        { t: "markdown", text: "## Changes\n\n- Smaller first step" },
+        { t: "markdown", text: `# Release plan ${id}\n\n${sections.join("\n\n")}\n\nEnd of plan.` },
+        {
+          t: "form",
+          formId: "plan-approval",
+          fields,
+          submitLabel: "Submit",
+          cancelLabel: "Keep planning",
+        },
+      ],
+    },
+  };
+}
+
 /** Only the two declared actions count; anything else, cancel included, allows nothing. */
 function decision(answer) {
   if (answer?.kind !== "action") return "cancelled";
@@ -83,6 +176,28 @@ function decision(answer) {
 }
 
 export default function portableExtension(pi, { waitMs = 10_000, tickMs = 500 } = {}) {
+  pi.registerTool({
+    name: "fixture_plan",
+    label: "Fixture plan",
+    description: "Ask for approval of a pretend plan.",
+    parameters: {
+      type: "object",
+      properties: { id: { type: "string" } },
+      required: ["id"],
+    },
+    async execute(_callId, { id }, signal) {
+      const ui = await presenter(pi, signal, waitMs);
+      if (!ui) {
+        record({ id, step: "plan", outcome: "unavailable" });
+        throw new Error("Portable dialogs are unavailable; nothing was approved.");
+      }
+      const answer = await ui.present(planReview(id), { signal });
+      const values = answer?.kind === "form" ? answer.values : {};
+      const outcome = answer?.kind === "form" ? String(values.action) : "cancelled";
+      record({ id, step: "plan", outcome, values });
+      return { content: [{ type: "text", text: `Plan: ${outcome}.` }], details: {} };
+    },
+  });
   pi.registerTool({
     name: "fixture_rollout",
     label: "Fixture rollout",
