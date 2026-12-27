@@ -107,6 +107,15 @@ describe("chords", () => {
     expect(actions()).toEqual(["session.nextInList"]);
   });
 
+  it("goes back from the prompt box with Alt+K, and with Ctrl+K only on a Mac", () => {
+    const composer = document.createElement("textarea");
+    composer.setAttribute("data-keyboard-composer", "s1");
+    main.append(composer);
+    key(composer, "k", { code: "KeyK", ctrlKey: true });
+    key(composer, "k", { code: "KeyK", altKey: true });
+    expect(actions()).toEqual([isMac() ? "session.previousInList" : "app.palette", "session.back"]);
+  });
+
   it("leaves Ctrl+J to an open completion list", () => {
     const composer = document.createElement("textarea");
     composer.setAttribute("data-keyboard-composer", "s1");

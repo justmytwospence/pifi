@@ -1498,6 +1498,9 @@ export function foldTimeline(
       if (e.item.kind === "tool") lastTool = i;
     });
     const foldable = new Set<number>();
+    // Names the run by its first step even once that step fails or gets a card and leaves the fold,
+    // so an open row or steps reader is not closed under the reader.
+    let firstStep: string | null = null;
     turn.forEach((e, i) => {
       // Arguments and output arriving before their item are activity, not a reply.
       if (e.type === "stream" && live && !e.stream.text) foldable.add(i);
@@ -1512,6 +1515,7 @@ export function foldTimeline(
         !e.item.data.card &&
         !hasMedia(e.item);
       if (activity || k === "thinking" || interim) foldable.add(i);
+      if (k === "tool" || foldable.has(i)) firstStep ??= e.key;
     });
     const folded = turn.filter((_, i) => foldable.has(i));
     if (!folded.some(isToolEntry)) {
@@ -1529,7 +1533,7 @@ export function foldTimeline(
       placed = true;
       out.push({
         type: "work",
-        key: `work:${e.key}`,
+        key: `work:${firstStep ?? e.key}`,
         entries: folded,
         summary: summarizeWork(folded, startAt),
         live,

@@ -37,13 +37,7 @@ import { TextLink } from "../../components/ui/TextLink";
 import { cn } from "../../lib/cn";
 import { formatTime } from "../../lib/time";
 import { useResource } from "../../lib/useResource";
-import {
-  useContributions,
-  usePanels,
-  useRunsForTask,
-  useSyncStore,
-  useTranscript,
-} from "../../sync/store";
+import { usePanels, useRunsForTask, useSyncStore, useTranscript } from "../../sync/store";
 import { RunOrigin } from "../automations/RunOrigin";
 import { IssuePreview } from "../discovery/IssuePreview";
 import type { IssueLocator } from "../discovery/model";
@@ -643,9 +637,6 @@ export function MobileDetails({
   const { openInspector } = useCodeContext();
   const transcript = useTranscript(ctx.session.id);
   const subagents = transcript.items.filter((i) => i.kind === "subagent");
-  const sessionPanels = useContributions(ctx.session.id).filter(
-    (panel) => panel.contribution?.placement === "session.panel",
-  );
   return (
     <div className="flex min-w-0 flex-col pb-6">
       <h2 className="pifi-group-title pt-2">Session</h2>
@@ -714,20 +705,6 @@ export function MobileDetails({
                 ) : null,
               )}
             </ul>
-          </PaneSection>
-        )}
-        {sessionPanels.length > 0 && (
-          <PaneSection title="Session panels">
-            <div className="flex flex-col gap-3">
-              {sessionPanels.map((panel) => (
-                <AdapterPanel
-                  key={`${panel.adapterId}:${panel.slot}`}
-                  ctx={ctx}
-                  panel={panel}
-                  allowFrame={false}
-                />
-              ))}
-            </div>
           </PaneSection>
         )}
         <div className="pt-4">

@@ -1845,6 +1845,18 @@ describe("foldTimeline", () => {
     expect(keys(out)).toEqual(["u1", "work", "bad", "card", "r1"]);
   });
 
+  it("keeps a run's key when its first call fails or gets a card, so its reader stays open", () => {
+    const run = (first: TranscriptItem) =>
+      fold([user("u1", 1), first, tool("b", 3, "bash", "running")], true).find(
+        (e) => e.type === "work",
+      )?.key;
+    const card = tool("a", 2) as TranscriptItem & { kind: "tool" };
+    card.data.card = { t: "text", text: "artifact" };
+    expect(run(tool("a", 2, "bash", "running"))).toBe("work:a");
+    expect(run(tool("a", 2, "bash", "error"))).toBe("work:a");
+    expect(run(card)).toBe("work:a");
+  });
+
   it("does not fold a turn without tools", () => {
     const out = fold([user("u1", 1), thinking("t", 2), assistant("r1", 3, "x"), user("u2", 4)]);
     expect(out.some((e) => e.type === "work")).toBe(false);

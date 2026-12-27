@@ -84,6 +84,19 @@ afterEach(() => {
 });
 
 describe("Composer", () => {
+  it("never lists a Pi terminal command, and says why one typed in full cannot be sent", () => {
+    const controlled = { ...host, capabilities: { ...host.capabilities, sessionControls: true } };
+    render(<Harness ctx={context(session("s_slash"), { host: controlled as never })} />);
+    act(() => box().focus());
+    type("/sett");
+    expect(screen.getByRole("listbox", { name: "Commands" })).toBeTruthy();
+    expect(screen.queryByRole("option", { name: /^\/settings/ })).toBeNull();
+    type("/settings");
+    expect(screen.queryByRole("listbox", { name: "Commands" })).toBeNull();
+    expect(screen.getByText(/\/settings is a Pi terminal command/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("has attach, text and one Send at rest", () => {
     render(<Harness ctx={context(session("s1"))} />);
     expect(screen.getByRole("button", { name: "Add" })).toBeTruthy();

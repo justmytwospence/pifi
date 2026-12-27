@@ -126,6 +126,26 @@ describe("request dock", () => {
     expect(screen.getByRole("button", { name: "View conversation" })).toBeTruthy();
   });
 
+  it.each([
+    ["a plan", { presentation: plan }],
+    ["a form that asks for the full reader", { display: "full" as const }],
+  ])("collapses %s to a strip and gives it the whole pane again", (_name, patch) => {
+    put(ask("int_1", patch));
+    const view = open();
+    const state = () => screen.getByTestId("request-dock").dataset.state;
+    expect(state()).toBe("full");
+    fireEvent.click(screen.getByRole("button", { name: "View conversation" }));
+    expect(state()).toBe("minimized");
+    expect(layout()).toBe("false/false");
+    // Turning a phone mounts the session again: what was put away stays put away.
+    view.unmount();
+    open();
+    expect(state()).toBe("minimized");
+    fireEvent.click(screen.getByRole("button", { name: "Respond" }));
+    expect(state()).toBe("full");
+    expect(layout()).toBe("true/true");
+  });
+
   it("keeps what was entered across minimizing and leaving", () => {
     put(ask("int_1"));
     const view = open();

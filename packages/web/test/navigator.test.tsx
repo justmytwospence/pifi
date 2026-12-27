@@ -46,6 +46,10 @@ describe("Navigator", () => {
     expect(first!.textContent).toContain("Allow this change?");
     expect(first!.getAttribute("href")).toBe("/code/ses_1?interaction=int_1");
     expect(screen.getByTestId("activity-row").getAttribute("href")).toBe("/attention");
-    expect(screen.getByTestId("host-filter").textContent).toContain("All hosts");
+    const filter = screen.getByTestId("host-filter");
+    expect(filter.textContent).toContain("All hosts");
+    // Both the menu and its button stop at the list's width, so a long name is cut, not spilled.
+    expect(filter.classList).toContain("max-w-full");
+    expect(filter.parentElement!.classList).toContain("max-w-full");
   });
 });

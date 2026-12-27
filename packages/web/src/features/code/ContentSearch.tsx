@@ -8,6 +8,7 @@ import { cn } from "../../lib/cn";
 import { isApiError } from "../../sync/api";
 import { codeApi } from "./api";
 import { iconFor } from "./fileMeta";
+import { useKeptState } from "./viewState";
 
 const DEBOUNCE_MS = 250;
 
@@ -34,19 +35,23 @@ function MatchedLine({ text, ranges }: { text: string; ranges: readonly [number,
  * files, none that git ignores. A result opens its file at the line.
  */
 export function ContentSearch({
+  sessionId,
   workspaceId,
   supported,
   onOpen,
   onUnsupported,
 }: {
+  sessionId: string;
   workspaceId: string;
   /** False when the host's agent is too old; null while that is not known. */
   supported: boolean | null;
   onOpen: (path: string, line: number, pin: boolean) => void;
   onUnsupported: () => void;
 }) {
-  const [query, setQuery] = useState("");
-  const [caseSensitive, setCaseSensitive] = useState(false);
+  const [{ query, caseSensitive }, setSearch] = useKeptState(sessionId, "contents", {
+    query: "",
+    caseSensitive: false,
+  });
   const [state, setState] = useState<{
     key: string;
     result: WorkspaceSearchResult | null;
@@ -180,7 +185,7 @@ export function ContentSearch({
           maxLength={SEARCH_QUERY_MAX}
           value={query}
           disabled={supported === false}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => setSearch({ query: e.target.value, caseSensitive })}
           className="h-9 min-w-0 flex-1 rounded-lg border-transparent bg-surface"
         />
         <IconButton
@@ -189,7 +194,7 @@ export function ContentSearch({
           aria-pressed={caseSensitive}
           className={cn(caseSensitive && "bg-accent-soft text-accent")}
           icon={<CaseSensitive className="size-4" />}
-          onClick={() => setCaseSensitive((v) => !v)}
+          onClick={() => setSearch({ query, caseSensitive: !caseSensitive })}
         />
       </div>
       {body}

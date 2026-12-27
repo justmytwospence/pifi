@@ -369,6 +369,8 @@ export function Navigator({
       <Menu
         label="Host and scope"
         items={menuItems}
+        // A long name ends in an ellipsis instead of running past a narrow list.
+        className="max-w-full"
         trigger={(p) => (
           <button
             {...p}

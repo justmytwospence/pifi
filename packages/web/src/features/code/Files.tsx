@@ -37,6 +37,7 @@ import { type FilesSearch, keepViewState, readViewState, useKeptState } from "./
 type Listing = FileEntry[] | "loading" | { error: unknown };
 
 const NO_SEARCH: FilesSearch = { mode: "name", filter: "", changedOnly: false };
+const NO_FOLDERS = new Set<string>();
 
 function relPath(e: FileEntry, ws: { path: string }, dir: string): string {
   if (e.path) return e.path.startsWith(`${ws.path}/`) ? e.path.slice(ws.path.length + 1) : e.path;
@@ -85,7 +86,7 @@ export function FilesTab({
   const ws = ctx.workspace;
   const connected = ctx.link === "connected";
   const [listings, setListings] = useState<Map<string, Listing>>(new Map());
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [expanded, setExpanded] = useKeptState(ctx.session.id, "folders", NO_FOLDERS);
   const [search, setSearch] = useKeptState(ctx.session.id, "files", NO_SEARCH);
   const { mode, filter, changedOnly } = search;
   const [focused, setFocused] = useState<string | null>(null);
@@ -142,7 +143,7 @@ export function FilesTab({
     const dirs = ancestors(activePath);
     setExpanded((prev) => (dirs.every((d) => prev.has(d)) ? prev : new Set([...prev, ...dirs])));
     for (const d of dirs) load(d);
-  }, [activePath, load]);
+  }, [activePath, load, setExpanded]);
 
   const { tools, recheck } = useWorkspaceTools(ctx);
   // The empty name field offers the files opened last while it has the focus.
@@ -524,6 +525,7 @@ export function FilesTab({
       />
       <div hidden={mode !== "contents"}>
         <ContentSearch
+          sessionId={ctx.session.id}
           workspaceId={ws.id}
           supported={tools?.search ?? null}
           onOpen={(path, at, pin) => openDocument?.({ kind: "file", path, line: at }, { pin })}

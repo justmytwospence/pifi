@@ -658,12 +658,9 @@ export function ToolRow({
         </Sheet>
       ) : (
         open && (
-          <div
-            className={cn(
-              "mt-1 mb-1 ml-2.5 flex min-w-0 flex-col gap-2 border-l border-border pl-3",
-              expandedOutput && "[content-visibility:auto] [contain-intrinsic-size:auto_12rem]",
-            )}
-          >
+          // The bounded preview must have its real height even off-screen: an intrinsic-size
+          // placeholder above the reader would shift the whole transcript as it comes into view.
+          <div className="mt-1 mb-1 ml-2.5 flex min-w-0 flex-col gap-2 border-l border-border pl-3">
             {detail}
           </div>
         )

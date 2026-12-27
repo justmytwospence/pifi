@@ -273,6 +273,27 @@ describe("searches over a new mount", () => {
     expect(field("Search tools").value).toBe("info");
   });
 
+  it("restores open directories and contents search when rotation changes shells", async () => {
+    api.files.mockImplementation(async (_id, dir) =>
+      dir === "" ? [{ name: "src", kind: "dir" }] : [{ name: "wide.ts", kind: "file" }],
+    );
+    api.search.mockResolvedValue({ lines: [], truncated: false });
+    const first = render(files());
+    fireEvent.click(await screen.findByText("src"));
+    await screen.findByText("wide.ts");
+    fireEvent.click(screen.getByRole("radio", { name: "Contents" }));
+    type("Search file contents", "Result");
+    fireEvent.click(screen.getByRole("button", { name: "Match case" }));
+    first.unmount();
+    render(files());
+    expect(field("Search file contents").value).toBe("Result");
+    expect(screen.getByRole("button", { name: "Match case" }).getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+    fireEvent.click(screen.getByRole("radio", { name: "Name" }));
+    await screen.findByText("wide.ts");
+  });
+
   it("keeps the Files filter, toggle and kind of search", async () => {
     const first = render(files());
     type("Filter files", "retry");

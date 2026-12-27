@@ -263,33 +263,15 @@ export function Transcript({
 
   const lastKey = entries.length ? entries[entries.length - 1]!.key : null;
   const firstKey = entries.length ? entries[0]!.key : null;
-  const outputSnapshot = useRef<{
-    expanded: boolean;
-    preceding: string[];
-    offset: number;
-    baseline: string | null;
-  } | null>(null);
+  const outputSnapshot = useRef<{ expanded: boolean; place: ReadingPlace } | null>(null);
   useImperativeHandle(
     beforeOutputToggle,
     () => () => {
       outputSnapshot.current = null;
       const el = scrollRef.current;
       if (!el?.clientHeight || atBottomRef.current) return;
-      const top = el.getBoundingClientRect().top;
-      const rows = [...el.querySelectorAll<HTMLElement>("[data-transcript-entry]")];
-      let i = rows.findIndex((row) => row.getBoundingClientRect().bottom > top);
-      if (i === -1) i = rows.length - 1;
-      const row = rows[i];
-      if (!row) return;
-      outputSnapshot.current = {
-        expanded: expandedOutput,
-        preceding: entries
-          .slice(0, i + 1)
-          .reverse()
-          .map(stableKey),
-        offset: row.getBoundingClientRect().top - top,
-        baseline: stableBaseline(entries, baselineKey),
-      };
+      const place = readingPlace(el, entries, baselineKey);
+      if (place) outputSnapshot.current = { expanded: expandedOutput, place };
     },
     [entries, expandedOutput, baselineKey],
   );
@@ -354,9 +336,8 @@ export function Transcript({
     const toggled = snapshot && snapshot.expanded !== expandedOutput;
     if (toggled) {
       outputSnapshot.current = null;
-      if (snapshot.baseline !== null) {
-        setBaselineKey(visibleKey(entries, snapshot.baseline) ?? snapshot.baseline);
-      }
+      const { baseline } = snapshot.place;
+      if (baseline !== null) setBaselineKey(visibleKey(entries, baseline) ?? baseline);
     }
     if (prependHeight.current !== null) {
       const delta = el.scrollHeight - prependHeight.current;
@@ -366,19 +347,9 @@ export function Transcript({
         return;
       }
     }
-    if (toggled && !atBottomRef.current) {
-      let key: string | undefined;
-      for (const preceding of snapshot.preceding) {
-        key = visibleKey(entries, preceding);
-        if (key) break;
-      }
-      const row =
-        key && el.querySelector<HTMLElement>(`[data-transcript-entry="${CSS.escape(key)}"]`);
-      if (row) {
-        el.scrollTop +=
-          row.getBoundingClientRect().top - el.getBoundingClientRect().top - snapshot.offset;
-        savedTop.current = el.scrollTop;
-      }
+    if (toggled && !atBottomRef.current && scrollToPlace(el, entries, snapshot.place)) {
+      savedTop.current = el.scrollTop;
+      restored.current = { place: snapshot.place, top: el.scrollTop };
     }
     if (atBottomRef.current) el.scrollTop = el.scrollHeight;
   }, [entries.length, lastKey, firstKey, streamSize, t.loaded, working, expandedOutput]);

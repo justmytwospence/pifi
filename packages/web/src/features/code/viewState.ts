@@ -33,6 +33,8 @@ export interface ViewState {
   focused?: string;
   tools?: string;
   files?: FilesSearch;
+  folders?: Set<string>;
+  contents?: { query: string; caseSensitive: boolean };
   /** The breadcrumb request the file tree last opened for. */
   revealed?: number;
 }
@@ -47,6 +49,8 @@ export function keepViewState(sessionId: string, patch: Partial<ViewState>): voi
   const next = { ...readViewState(sessionId), ...patch };
   if (next.tools !== undefined) next.tools = next.tools.slice(0, QUERY_MAX);
   if (next.files) next.files = { ...next.files, filter: next.files.filter.slice(0, QUERY_MAX) };
+  if (next.contents)
+    next.contents = { ...next.contents, query: next.contents.query.slice(0, QUERY_MAX) };
   // Insertion order is the order of use.
   kept.delete(sessionId);
   kept.set(sessionId, next);
@@ -68,7 +72,7 @@ useSyncStore.subscribe((s, prev) => {
 });
 
 /** `useState` that a new mount for the same session starts from. */
-export function useKeptState<K extends "tools" | "files">(
+export function useKeptState<K extends "tools" | "files" | "folders" | "contents">(
   sessionId: string,
   slot: K,
   initial: NonNullable<ViewState[K]>,

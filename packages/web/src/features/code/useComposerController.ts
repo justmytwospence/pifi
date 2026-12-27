@@ -242,7 +242,7 @@ export function useComposerController({
   const hasNotes = !!replyNotes && replyNotes.notes.length > 0;
   const notesApply = hasNotes && !text.startsWith("/");
   const noText = !text && !notesApply;
-  const slashOpen = !mobile && !slashDismissed && /^\/\S*$/.test(draft) && focused;
+  const slashTyped = !mobile && !slashDismissed && /^\/\S*$/.test(draft) && focused;
   const controls = piControlsAvailable(host, block);
   const {
     commands,
@@ -276,6 +276,10 @@ export function useComposerController({
       ]
     : [];
   const [argsDismissed, setArgsDismissed] = useState(false);
+  const shown = slashTyped ? filterCommands(entries, draft.slice(1)) : [];
+  const clientCmd = controls ? parseClientCommand(text) : null;
+  // A terminal-only built-in typed in full has no row: the line under the box says why.
+  const slashOpen = slashTyped && !(shown.length === 0 && clientCmd?.kind === "terminal-only");
   const completions = useArgumentCompletions(session.id, draft, controls && focused && !slashOpen);
   const completing = completions.items.length > 0 && !argsDismissed;
   const argHint = controls && !slashOpen && !completing ? activeArgumentHint(draft, entries) : null;
@@ -283,8 +287,6 @@ export function useComposerController({
     setDraft(applyCompletion(draft, completions.prefix, v));
     textRef.current?.focus();
   };
-  const shown = slashOpen ? filterCommands(entries, draft.slice(1)) : [];
-  const clientCmd = controls ? parseClientCommand(text) : null;
   const commandProblem = INTERACTIVE_SHELL.test(text)
     ? TERMINAL_HANDOFF_PROBLEM
     : clientCmd
