@@ -25,7 +25,7 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 describe("capabilities", () => {
   it("has the tested range", () => {
-    expect(SUPPORTED_RANGE).toBe(">=1.4.0 <1.12.0");
+    expect(SUPPORTED_RANGE).toBe(">=1.4.0 <1.13.0");
     expect(isSupportedVersion("1.4.0")).toBe(true);
     expect(isSupportedVersion("1.5.9")).toBe(true);
     expect(isSupportedVersion("1.6.0")).toBe(true);
@@ -34,21 +34,25 @@ describe("capabilities", () => {
     expect(isSupportedVersion("1.9.0")).toBe(true);
     expect(isSupportedVersion("1.10.0")).toBe(true);
     expect(isSupportedVersion("1.11.0")).toBe(true);
-    expect(isSupportedVersion("1.12.0")).toBe(false);
+    expect(isSupportedVersion("1.12.0")).toBe(true);
+    expect(isSupportedVersion("1.12.0-beta.1")).toBe(false);
+    expect(isSupportedVersion("1.13.0")).toBe(false);
     expect(isSupportedVersion("1.3.9")).toBe(false);
     expect(isSupportedVersion("1.10.0-beta.1")).toBe(false);
     expect(isSupportedVersion("1.11.0-beta.1")).toBe(false);
   });
 
   it("supports policies from 1.5.0 within the supported range", () => {
-    expect(PI_POLICY_RANGE).toBe(">=1.5.0 <1.12.0");
+    expect(PI_POLICY_RANGE).toBe(">=1.5.0 <1.13.0");
     for (const [version, expected] of [
       ["1.4.9", false],
       ["1.5.0", true],
       ["1.9.1", true],
       ["1.10.0", true],
       ["1.11.0", true],
-      ["1.12.0", false],
+      ["1.12.0", true],
+      ["1.13.0", false],
+      ["1.12.0-beta.1", false],
       ["1.11.0-beta.1", false],
       ["1.10.0-beta.1", false],
     ] as const)
@@ -58,10 +62,10 @@ describe("capabilities", () => {
   });
 
   it("refuses versions outside the range with the documented message", async () => {
-    const d = await detectPi(fakePi("1.12.2"));
-    expect(d).toMatchObject({ version: "1.12.2", compatible: false });
-    expect(d.reason).toBe("Pi 1.12.2 is outside the tested range >=1.4.0 <1.12.0");
-    expect(incompatibleMessage("1.12.2")).toBe(d.reason);
+    const d = await detectPi(fakePi("1.13.2"));
+    expect(d).toMatchObject({ version: "1.13.2", compatible: false });
+    expect(d.reason).toBe("Pi 1.13.2 is outside the tested range >=1.4.0 <1.13.0");
+    expect(incompatibleMessage("1.13.2")).toBe(d.reason);
     expect(() => assertCompatible(d)).toThrow(expect.objectContaining({ code: "pi_incompatible" }));
   });
 
