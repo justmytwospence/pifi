@@ -222,10 +222,12 @@ export function StackHost() {
     },
   });
 
-  useEffect(() => {
+  // Commit the tab targets before the page is interactive: a quick second tap must not see
+  // the previous tab's root URL while its saved stack is still waiting on a passive effect.
+  useLayoutEffect(() => {
     useStacks.setState({ state: current });
   }, [current]);
-  useEffect(() => () => useStacks.setState({ state: null }), []);
+  useLayoutEffect(() => () => useStacks.setState({ state: null }), []);
   const views: React.ReactNode[] = [];
   for (const tab of current.tabs) {
     const isActive = tab === active;
