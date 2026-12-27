@@ -205,7 +205,8 @@ test("the Board routes an unplaced issue into preparation without starting work"
   state,
 }) => {
   const projectId = state.projectId;
-  const hostId = state.hostId;
+  // The launcher prepares this project's default interactive host, not the legacy RPC host.
+  const hostId = state.pty.hostId;
   const endpoint = `/api/projects/${projectId}/checkouts`;
   const detail = await api<{ checkouts: Checkout[]; workspaces: Workspace[] }>(
     "GET",

@@ -1,5 +1,6 @@
-import type { Locator, Page } from "@playwright/test";
+import type { Locator, Page, TestInfo } from "@playwright/test";
 import { launcherFixture } from "./launcher-fixture";
+import type { E2EState } from "./state";
 import { backToChat, createSession, expect, poll, test, uid } from "./support";
 
 test.skip(({ isMobile }) => !isMobile, "Mobile coding view only");
@@ -78,6 +79,13 @@ async function overscrollLeaks(page: Page): Promise<string[]> {
     return out;
   });
 }
+
+/**
+ * A prompt whose one command succeeds, so the finished turn folds into a work row. TOOL-ROWS fails
+ * and LONG-TRANSCRIPT's call has an adapter's card: neither is ever folded.
+ */
+const foldedRun = (state: E2EState, info: TestInfo) =>
+  `PHASE3-WRITE:${Buffer.from(`${state.root}/run-${uid(info)}.txt`).toString("base64url")}`;
 
 test.describe("mobile coding view", () => {
   test.beforeEach(async ({ signIn }) => {
@@ -432,9 +440,15 @@ test.describe("mobile coding view", () => {
     await message.fill("");
 
     // A request that asks for the full reader takes the transcript's place too, its actions on
-    // screen. The fixtures' questions are short, so the client is told this one is not.
+    // screen. The fixtures' questions are short, so the client is told this one is not: in a whole
+    // snapshot, since a reload resumes from its offline cache and is not sent the question again.
     await page.routeWebSocket("**/ws/client", (ws) => {
       const server = ws.connectToServer();
+      ws.onMessage((message) => {
+        const frame = JSON.parse(String(message));
+        if (frame.type === "hello") frame.cursor = null;
+        server.send(JSON.stringify(frame));
+      });
       server.onMessage((frame) =>
         ws.send(
           JSON.stringify(
@@ -464,10 +478,12 @@ test.describe("mobile coding view", () => {
       (s) => s.runtime === "idle" && !!s.lastAssistantText,
     );
     await page.goto(`/code/${id}`);
-    const work = page.getByTestId("transcript").getByTestId("work-row").first();
-    await work.locator("> summary").tap();
-    const row = work.getByTestId("tool-row").first();
+    const transcript = page.getByTestId("transcript");
+    // The call failed, so its line is in the conversation itself, not in a fold.
+    const row = transcript.getByTestId("tool-row").first();
     await expect(row).toContainText("echo tool-rows-out; exit 3");
+    await expect(row).toContainText("failed");
+    await expect(transcript.getByTestId("work-row")).toHaveCount(0);
     await row.getByRole("button").first().tap();
     const sheet = page.getByRole("dialog");
     await expect(sheet).toContainText("$ echo tool-rows-out; exit 3");
@@ -475,25 +491,42 @@ test.describe("mobile coding view", () => {
     await sheet.getByRole("button", { name: "Close" }).tap();
     await expect(sheet).toHaveCount(0);
 
+    // A turn whose calls all succeeded folds, and folds again after its output was expanded.
+    await api("POST", `/api/sessions/${id}/prompt`, { text: foldedRun(state, info) });
+    const work = transcript.getByTestId("work-row");
+    await expect(work.locator("> summary")).toContainText(/^Worked.*ran 1 command/);
     const changeOutput = async (name: string) => {
       await page.getByRole("button", { name: "Session menu" }).tap();
       await page.getByRole("menuitem", { name, exact: true }).tap();
     };
     await work.locator("> summary").tap();
+    await expect(work.getByTestId("tool-row")).toBeVisible();
     await changeOutput("Expand output");
-    const inline = page.getByTestId("transcript").getByTestId("tool-row").first();
     await expect(work).toHaveCount(0);
-    await expect(inline.locator("pre").filter({ hasText: /^tool-rows-out/ })).toBeVisible();
+    await expect(transcript.getByTestId("tool-row")).toHaveCount(2);
+    await expect(row.locator("pre").filter({ hasText: /^tool-rows-out/ })).toBeVisible();
     await expect(sheet).toHaveCount(0);
-    await inline.getByRole("button").first().tap();
-    await expect(inline.locator("pre")).toHaveCount(0);
+    await row.getByRole("button").first().tap();
+    await expect(row.locator("pre")).toHaveCount(0);
     await changeOutput("Collapse output");
     await expect(work.locator("> summary")).toBeVisible();
     await expect(work).not.toHaveAttribute("open", "");
+    await expect(row.locator("pre")).toHaveCount(0);
   });
 
-  test("phone density tightens folded activity but not the composer", async ({ page, state }) => {
-    await page.goto(`/code/${state.sessions.long}`);
+  test("phone density tightens folded activity but not the composer", async ({
+    page,
+    state,
+    api,
+  }, info) => {
+    const id = await createSession(
+      api,
+      state,
+      `Mobile density ${uid(info)}`,
+      foldedRun(state, info),
+      (s) => s.runtime === "idle" && !!s.lastAssistantText,
+    );
+    await page.goto(`/code/${id}`);
     const work = page
       .getByTestId("transcript")
       .getByTestId("work-row")
@@ -596,7 +629,8 @@ test.describe("mobile coding view", () => {
     expect((await model.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await noOverflow();
     await model.tap();
-    const sheet = page.getByRole("dialog", { name: "Model & effort" });
+    // Mock 1 has no effort levels, so its sheet is the model list alone.
+    const sheet = page.getByRole("dialog", { name: "Model", exact: true });
     await expect(sheet).toBeVisible();
     const box = (await sheet.boundingBox())!;
     const vw = await page.evaluate(() => window.innerWidth);
@@ -617,8 +651,9 @@ test.describe("mobile coding view", () => {
       set.call(el, "4");
       el.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    await page.getByTestId("transcript").tap({ position: { x: 5, y: 5 } });
-    await expect(sheet).toHaveCount(0);
+    // Outside the sheet: its backdrop, over the transcript.
+    await page.touchscreen.tap(5, 5);
+    await expect(effortSheet).toHaveCount(0);
     expect((await sent).postDataJSON().level).toBe("high");
     await noOverflow();
 

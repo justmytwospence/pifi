@@ -136,7 +136,7 @@ test("session-scoped slots, Tools, palette and namespaced form", async ({
 
   // The same action from the palette and from Tools: each asks first, and Cancel runs nothing.
   const confirmation = page.getByRole("dialog", { name: "Slots palette" });
-  await page.keyboard.press("Meta+k");
+  await page.keyboard.press("ControlOrMeta+k");
   const palette = page.getByRole("dialog", { name: "Command palette" });
   await expect(palette).toBeVisible();
   await palette.getByRole("combobox", { name: "Search" }).fill("Slots palette");

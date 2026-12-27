@@ -1,6 +1,7 @@
-import type { Locator, Page, Request } from "@playwright/test";
+import type { Locator, Page, Request, TestInfo } from "@playwright/test";
 import { launcherFixture } from "./launcher-fixture";
-import { createSession, expect, poll, test, uid, viewportOf } from "./support";
+import type { E2EState } from "./state";
+import { type Api, createSession, expect, poll, test, uid, viewportOf } from "./support";
 
 test.skip(({ isMobile }) => isMobile, "Desktop and compact coding view only");
 
@@ -71,6 +72,30 @@ async function chooseInList(page: Page, name: string) {
 /** A session's row in the list, whatever its link opens in the session. */
 const rowOf = (page: Page, id: string) =>
   page.getByTestId("navigator").locator(`[data-testid="session-row"][href^="/code/${id}"]`);
+
+/**
+ * A prompt whose one command succeeds, so the finished turn folds into a work row. The other
+ * fixtures' calls stay in view: TOOL-ROWS fails, and LONG-TRANSCRIPT's has an adapter's card.
+ */
+const foldedRun = (state: E2EState, info: TestInfo) =>
+  `PHASE3-WRITE:${Buffer.from(`${state.root}/run-${uid(info)}.txt`).toString("base64url")}`;
+
+/** A session with a folded run, then an answer long enough to scroll. */
+async function runThenLongAnswer(api: Api, state: E2EState, info: TestInfo, title: string) {
+  const id = await createSession(
+    api,
+    state,
+    `${title} ${uid(info)}`,
+    foldedRun(state, info),
+    (s) => s.runtime === "idle" && !!s.lastAssistantText,
+  );
+  await api("POST", `/api/sessions/${id}/prompt`, { text: `LONG-TRANSCRIPT ${title}` });
+  await poll("the long answer", async () => {
+    const s = await api("GET", `/api/sessions/${id}`);
+    return s.runtime === "idle" && /Paragraph \d+ of the long answer/.test(s.lastAssistantText);
+  });
+  return id;
+}
 
 test.describe("desktop coding view", () => {
   test.beforeEach(async ({ signIn }) => {
@@ -324,11 +349,10 @@ test.describe("desktop coding view", () => {
     );
     await page.goto(`/code/${id}`);
     const transcript = page.getByTestId("transcript");
-    const work = transcript.getByTestId("work-row").first();
-    await expect(work.locator("> summary")).toContainText("ran 1 command");
-    await expect(work.locator("> summary")).toContainText("1 failed");
-    await work.locator("> summary").click();
-    const row = work.getByTestId("tool-row").first();
+    // A failure is never folded away: its line is in the conversation itself.
+    const row = transcript.getByTestId("tool-row").first();
+    await expect(row).toBeVisible();
+    await expect(transcript.getByTestId("work-row")).toHaveCount(0);
     await expect(row).toContainText("Ran");
     await expect(row).toContainText("echo tool-rows-out; exit 3");
     await expect(row).toContainText("failed");
@@ -339,6 +363,22 @@ test.describe("desktop coding view", () => {
     await expect(row.getByText("$ echo tool-rows-out; exit 3")).toBeVisible();
     await expect(row.getByText(/^Output/)).toBeVisible();
     await expect(row.locator("pre").filter({ hasText: /^tool-rows-out/ })).toBeVisible();
+
+    // A turn whose calls all succeeded is one line that opens to them.
+    await api("POST", `/api/sessions/${id}/prompt`, { text: foldedRun(state, info) });
+    const work = transcript.getByTestId("work-row");
+    await expect(work).toHaveCount(1);
+    await expect(work.locator("> summary")).toContainText(/^Worked.*ran 1 command/);
+    const step = work.getByTestId("tool-row");
+    await expect(step).toBeHidden();
+    await work.locator("> summary").click();
+    await expect(step).toBeVisible();
+    await expect(step).toContainText("printf phase-three-approved");
+    await expect(step).toHaveAttribute("data-kind", "command");
+    await expect(step.locator("pre")).toHaveCount(0);
+    await step.getByRole("button").first().click();
+    await expect(step.getByText("$ printf phase-three-approved")).toBeVisible();
+    await expect(row).toBeVisible();
   });
 
   test("expanded output keeps the reading position and resets on a new chat", async ({
@@ -350,16 +390,10 @@ test.describe("desktop coding view", () => {
       api,
       state,
       `Another chat ${uid(info)}`,
-      "TOOL-ROWS check",
+      foldedRun(state, info),
       (s) => s.runtime === "idle" && !!s.lastAssistantText,
     );
-    const id = await createSession(
-      api,
-      state,
-      `Output layout ${uid(info)}`,
-      "LONG-TRANSCRIPT output",
-      (s) => s.runtime === "idle" && !!s.lastAssistantText,
-    );
+    const id = await runThenLongAnswer(api, state, info, "Output layout");
     await page.goto(`/code/${id}`);
     const transcript = page.getByTestId("transcript");
     const latest = transcript.getByText("Paragraph 40 of the long answer.");
@@ -368,6 +402,7 @@ test.describe("desktop coding view", () => {
       await page.getByRole("button", { name: "Session menu" }).click();
       await page.getByRole("menuitem", { name, exact: true }).click();
     };
+    await expect(transcript.getByTestId("work-row")).toHaveCount(1);
     await toggle("Expand output");
     await expect(latest).toBeInViewport();
     await expect(transcript.getByTestId("work-row")).toHaveCount(0);
@@ -386,13 +421,7 @@ test.describe("desktop coding view", () => {
   });
 
   test("Jump to latest does not autoscroll while reading", async ({ page, state, api }, info) => {
-    const id = await createSession(
-      api,
-      state,
-      `Reading ${uid(info)}`,
-      "LONG-TRANSCRIPT for reading",
-      (s) => s.runtime === "idle" && !!s.lastAssistantText,
-    );
+    const id = await runThenLongAnswer(api, state, info, "Reading");
     await page.goto(`/code/${id}`);
     const transcript = page.getByTestId("transcript");
     await expect(transcript.getByText("Paragraph 40 of the long answer.")).toBeInViewport();
@@ -664,10 +693,12 @@ test.describe("desktop coding view", () => {
     await expect(list.getByRole("option", { name: /fixture-hello/ })).toBeVisible();
     await page.keyboard.press("Tab");
     await expect(box).toHaveValue("/fixture-hello ");
+    // Pi's terminal-only built-ins are never chat actions; one typed in full says why.
     await box.fill("/sett");
-    const settings = list.getByRole("option", { name: /^\/settings/ });
-    await expect(settings).toBeVisible();
-    await expect(settings).toContainText("Terminal only");
+    await expect(list.getByRole("option", { name: /^\/settings/ })).toHaveCount(0);
+    await box.fill("/settings");
+    await expect(list).toHaveCount(0);
+    await expect(composer.getByText("/settings is a Pi terminal command")).toBeVisible();
     await box.fill("/tr");
     await expect(list.getByRole("option", { name: /^\/tree/ })).toContainText("PiFi");
     await box.fill("");

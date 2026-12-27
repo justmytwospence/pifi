@@ -148,7 +148,8 @@ test.describe("workspace", () => {
       api,
       state,
       `Steps ${uid(info)}`,
-      "TOOL-ROWS check",
+      // One command that succeeds: a failed one would stay in the conversation, outside the fold.
+      `PHASE3-WRITE:${Buffer.from(`${state.root}/steps-${uid(info)}.txt`).toString("base64url")}`,
       (s) => s.runtime === "idle" && !!s.lastAssistantText,
     );
     await page.goto(`/code/${id}`);
@@ -157,7 +158,9 @@ test.describe("workspace", () => {
     await work.getByRole("button", { name: "Inspect steps" }).click();
     const steps = page.getByTestId("steps-view");
     await expect(steps).toBeVisible();
-    await expect(steps.getByTestId("tool-row").first()).toContainText("echo tool-rows-out");
+    await expect(steps.getByTestId("tool-row").first()).toContainText(
+      "printf phase-three-approved",
+    );
     // The folded line stays closed while the reader shows it: each control exists once.
     await expect(transcript.getByTestId("tool-row")).toHaveCount(0);
     if (viewportOf(info) === "desktop") await expect(transcript).toBeVisible();

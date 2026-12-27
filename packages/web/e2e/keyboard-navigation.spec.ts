@@ -159,6 +159,15 @@ test.describe("Vim-style app navigation", () => {
     await expect(page).toHaveURL(new RegExp(`/code/${to}$`));
     await expect(page.locator(`[data-keyboard-composer="${to}"]`)).toBeFocused();
     await page.keyboard.press("Control+k");
+    // Off a Mac Ctrl+K is the palette's, and the way back to the previous session is Alt+K.
+    if (!(await page.evaluate(() => /Mac/.test(navigator.platform)))) {
+      const palette = page.getByRole("dialog", { name: "Command palette" });
+      await expect(palette).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(palette).toHaveCount(0);
+      await expect(page).toHaveURL(new RegExp(`/code/${to}$`));
+      await page.keyboard.press("Alt+k");
+    }
     await expect(page).toHaveURL(new RegExp(`/code/${from}$`));
     await expect(page.locator(`[data-keyboard-composer="${from}"]`)).toBeFocused();
   });
