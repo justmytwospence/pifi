@@ -307,6 +307,16 @@ describe("on a phone", () => {
     expect(screen.getByText("The list")).toBeTruthy();
   });
 
+  it("keeps Tools on an open view, to move to the next one", async () => {
+    show();
+    fireEvent.click(button("Changes, 2 files"));
+    fireEvent.click(button("Tools"));
+    const title = () => screen.getByRole("heading", { level: 1 }).textContent;
+    await waitFor(() => expect(title()).toBe("Tools"));
+    // The list itself does not offer to open the list.
+    expect(screen.queryByRole("button", { name: "Tools" })).toBeNull();
+  });
+
   it("leaves no entry behind when the page's own Back closes the reader", async () => {
     const { router } = show();
     fireEvent.click(button("Changes, 2 files"));

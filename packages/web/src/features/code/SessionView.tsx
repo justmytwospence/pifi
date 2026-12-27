@@ -323,8 +323,18 @@ export function SessionWorkspace({
       pending > 0
         ? `Back to chat, ${pending} pending ${pending === 1 ? "question" : "questions"}`
         : "Back to chat";
+    const tools: ScreenAction = {
+      id: "tools",
+      label: "Tools",
+      icon: <LayoutGrid className="size-5" />,
+      symbol: "square.grid.2x2",
+      onPress: header.onTools,
+    };
+    // A view covers the conversation and its bar: the next one stays one press away.
     const bar: ScreenAction[] = open
-      ? []
+      ? focus.kind === "inspector" && focus.tab !== "tools"
+        ? [tools]
+        : []
       : [
           ...(header.onChanges
             ? [
@@ -338,13 +348,7 @@ export function SessionWorkspace({
                 },
               ]
             : []),
-          {
-            id: "tools",
-            label: "Tools",
-            icon: <LayoutGrid className="size-5" />,
-            symbol: "square.grid.2x2",
-            onPress: header.onTools,
-          },
+          tools,
           {
             id: "more",
             label: "Session menu",

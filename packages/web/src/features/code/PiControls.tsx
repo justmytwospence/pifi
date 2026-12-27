@@ -1,9 +1,19 @@
 import type { Session, SessionModel, ThinkingLevel } from "@pifi/protocol";
 import { Brain, Check, ChevronDown, Cpu, Shrink } from "lucide-react";
-import { type ReactNode, type Ref, useCallback, useEffect, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type ReactNode,
+  type Ref,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { useShortViewport } from "../../app/useBreakpoint";
 import { Button } from "../../components/ui/Button";
 import { Sheet } from "../../components/ui/Overlay";
-import { Popover, type PopoverTriggerProps } from "../../components/ui/Popover";
+import { Popover, type PopoverProps, type PopoverTriggerProps } from "../../components/ui/Popover";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { Spinner } from "../../components/ui/Spinner";
 import { ErrorState, LoadingState } from "../../components/ui/states";
@@ -196,6 +206,63 @@ function ModelList({
   );
 }
 
+/** Less than this above the trigger, and a picker there cannot show its search and a result. */
+const PICKER_ROOM = 200;
+
+/**
+ * A `Popover` for a phone on its side: clear of the right safe area, and over the whole visible
+ * viewport when the keyboard leaves no room above its trigger.
+ */
+function PickerPopover({ className, ...props }: PopoverProps) {
+  const short = useShortViewport();
+  const anchor = useRef<HTMLSpanElement>(null);
+  const [area, setArea] = useState<{ top: number; height: number } | null>(null);
+  useLayoutEffect(() => {
+    const viewport = window.visualViewport;
+    if (!props.open || !short || !viewport) {
+      setArea(null);
+      return;
+    }
+    const place = () => {
+      const trigger = anchor.current?.firstElementChild?.getBoundingClientRect();
+      if (!trigger) return;
+      setArea(
+        trigger.top - viewport.offsetTop - 12 < PICKER_ROOM
+          ? { top: viewport.offsetTop + 8, height: Math.max(0, viewport.height - 16) }
+          : null,
+      );
+    };
+    place();
+    window.addEventListener("resize", place);
+    viewport.addEventListener("resize", place);
+    viewport.addEventListener("scroll", place);
+    return () => {
+      window.removeEventListener("resize", place);
+      viewport.removeEventListener("resize", place);
+      viewport.removeEventListener("scroll", place);
+    };
+  }, [props.open, short]);
+  const vars = area
+    ? ({
+        "--picker-top": `${area.top}px`,
+        "--picker-height": `${area.height}px`,
+      } as CSSProperties)
+    : undefined;
+  return (
+    <span ref={anchor} className="contents" style={vars}>
+      <Popover
+        {...props}
+        // Important, to win over the place `Popover` sets inline.
+        className={cn(
+          className,
+          short && "right-[calc(var(--safe-right)+0.5rem)]! left-auto!",
+          area && "top-(--picker-top)! bottom-auto! max-h-(--picker-height)!",
+        )}
+      />
+    </span>
+  );
+}
+
 export function ModelControl({
   session,
   enabled,
@@ -240,7 +307,7 @@ export function ModelControl({
     );
   }
   return (
-    <Popover
+    <PickerPopover
       open={open}
       onOpenChange={onOpenChange}
       side="top"
@@ -260,7 +327,7 @@ export function ModelControl({
       )}
     >
       {list(false)}
-    </Popover>
+    </PickerPopover>
   );
 }
 
@@ -497,7 +564,7 @@ export function EffortControl({
       </>
     );
   return (
-    <Popover
+    <PickerPopover
       open={open}
       onOpenChange={change}
       side="top"
@@ -507,7 +574,7 @@ export function EffortControl({
       trigger={(p) => <ControlPill {...p} {...pill} />}
     >
       <EffortSlider levels={levels} level={draft.level} onChange={draft.setLevel} large={false} />
-    </Popover>
+    </PickerPopover>
   );
 }
 
@@ -662,7 +729,7 @@ export function ContextRing({
       </>
     );
   return (
-    <Popover
+    <PickerPopover
       open={open}
       onOpenChange={setOpen}
       side="top"
@@ -672,7 +739,7 @@ export function ContextRing({
       trigger={trigger}
     >
       {body}
-    </Popover>
+    </PickerPopover>
   );
 }
 

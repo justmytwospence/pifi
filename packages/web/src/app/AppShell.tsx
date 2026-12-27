@@ -130,9 +130,9 @@ function WideShell() {
       className={cn(
         "flex h-dvh min-h-0 w-full min-w-0 flex-row overflow-hidden",
         // A phone on its side reports a safe area on both sides (the sensor housing is on either
-        // one): the rail keeps clear of the left one, the content of the right one. The inset
-        // takes the place of the content's own margin instead of adding to it.
-        "pr-[max(0px,calc(var(--safe-right)-0.5rem))]",
+        // one): the rail keeps clear of the left one, the content of the right one. The content
+        // has no margin of its own, so it takes the whole inset.
+        "pr-[var(--safe-right)]",
       )}
     >
       <SkipLink />
@@ -274,7 +274,8 @@ function Rail() {
   return (
     <div
       className="relative z-30 shrink-0"
-      style={{ width: "calc(var(--rail-width) + max(0px, var(--safe-left) - 0.5rem))" }}
+      // The items' own 0.25rem margin counts toward the inset.
+      style={{ width: "calc(var(--rail-width) + max(0px, var(--safe-left) - 0.25rem))" }}
     >
       {/* Too short for every item (a phone on its side), it scrolls instead of cutting the end off. */}
       <nav
@@ -282,7 +283,7 @@ function Rail() {
         data-keyboard-scope
         tabIndex={-1}
         data-testid="rail"
-        className="flex h-full w-full flex-col overflow-x-hidden overflow-y-auto overscroll-contain bg-bg pl-[max(0px,calc(var(--safe-left)-0.5rem))] [scrollbar-width:none] safe-pt safe-pb [&::-webkit-scrollbar]:hidden"
+        className="flex h-full w-full flex-col overflow-x-hidden overflow-y-auto overscroll-contain bg-bg pl-[max(0px,calc(var(--safe-left)-0.25rem))] [scrollbar-width:none] safe-pt safe-pb [&::-webkit-scrollbar]:hidden"
       >
         <div className="flex h-14 shrink-0 items-center justify-center short:hidden" aria-hidden>
           <img src="/icon.svg" alt="" className="size-9 shrink-0 rounded-lg" />
