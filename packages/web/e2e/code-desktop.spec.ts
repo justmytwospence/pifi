@@ -312,6 +312,7 @@ test.describe("desktop coding view", () => {
     page,
   }) => {
     await page.goto("/code");
+    await expect(page.getByTestId("navigator")).toBeVisible();
     await page.keyboard.press("ControlOrMeta+k");
     const dialog = page.getByRole("dialog", { name: "Command palette" });
     const search = dialog.getByRole("combobox", { name: "Search" });

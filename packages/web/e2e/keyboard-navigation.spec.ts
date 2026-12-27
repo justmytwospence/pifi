@@ -260,8 +260,9 @@ test.describe("Vim-style app navigation", () => {
     await page.keyboard.press("d");
     await expect(page.getByText("Archived", { exact: false }).first()).toBeVisible();
     await expect(page).not.toHaveURL(new RegExp(`/code/${id}`));
-    await page.locator("main").focus();
-    await page.keyboard.press("u");
+    // Archiving first focuses the next session's composer on an animation frame. Issue the
+    // app-level undo from the navigation surface, never as a letter inside that editor.
+    await page.locator("main").press("u");
     await expect(page).toHaveURL(new RegExp(`/code/${id}`));
   });
 

@@ -103,7 +103,9 @@ test.describe("phone shell", () => {
     const bar = page.getByRole("navigation", { name: "Primary" });
     await bar.getByRole("link", { name: /Sessions/ }).tap();
     await expect(page).toHaveURL(/\/code$/);
-    await bar.getByRole("link", { name: "More" }).tap();
+    const more = bar.getByRole("link", { name: "More" });
+    await expect(more).toHaveAttribute("href", "/settings/hosts");
+    await more.tap();
     await expect(page).toHaveURL(/\/settings\/hosts$/);
   });
 
