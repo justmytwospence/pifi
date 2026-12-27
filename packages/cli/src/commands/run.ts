@@ -101,12 +101,12 @@ export function passThroughReason(
   if (!tty) return "not a terminal";
   if (env.PIFI_RUN === "0") return "PIFI_RUN=0";
   if (env.PIFI_INSIDE_SESSION === "1") return "inside a PiFi session";
-  if (!runtimeDir(env)) return "no host agent here";
   const end = piArgs.indexOf("--");
   const options = end < 0 ? piArgs : piArgs.slice(0, end);
   if (options[0] !== undefined && PI_COMMANDS.includes(options[0])) return `pi ${options[0]}`;
   const flag = options.find((a) => PI_FLAGS.some((f) => a === f || a.startsWith(`${f}=`)));
-  return flag ? `pi ${flag}` : null;
+  if (flag) return `pi ${flag}`;
+  return runtimeDir(env) ? null : "no host agent here";
 }
 
 /**
@@ -207,12 +207,13 @@ export async function runCommand(ctx: Ctx, piArgs: string[], deps: RunDeps = {})
   const reason = passThroughReason(piArgs, env, tty);
   const dir = runtimeDir(env);
   if (reason || !dir) {
+    if (reason === "no host agent here") ctx.err(`Local Pi only · ${reason}`);
     exitWith(await passThrough(piBin, piArgs, spawnPi));
     return;
   }
   // A runtime directory only says a host agent ran here once: nobody would adopt the holder.
   if (!(await (deps.hostAlive ?? hostAgentAlive)(env))) {
-    ctx.err("PiFi's host agent is not running here; starting Pi without it.");
+    ctx.err("Local Pi only · PiFi's host agent is not running here");
     exitWith(await passThrough(piBin, piArgs, spawnPi));
     return;
   }
@@ -229,7 +230,7 @@ export async function runCommand(ctx: Ctx, piArgs: string[], deps: RunDeps = {})
       launch: "terminal",
     });
   } catch (err) {
-    ctx.err(`PiFi could not start a holder (${(err as Error).message}); starting Pi without it.`);
+    ctx.err(`Local Pi only · could not start a holder (${(err as Error).message.split("\n")[0]})`);
     exitWith(await passThrough(piBin, piArgs, spawnPi));
     return;
   }
@@ -246,7 +247,7 @@ export async function runCommand(ctx: Ctx, piArgs: string[], deps: RunDeps = {})
   if (!ready || holderGone()) {
     holder.kill();
     rmSync(specPath(socketPath), { force: true });
-    ctx.err(`PiFi could not start a holder (${holder.logPath}); starting Pi without it.`);
+    ctx.err(`Local Pi only · holder did not start (${holder.logPath})`);
     exitWith(await passThrough(piBin, piArgs, spawnPi));
     return;
   }
@@ -289,6 +290,8 @@ export async function runCommand(ctx: Ctx, piArgs: string[], deps: RunDeps = {})
   // the resume command follows the marker. When it redirects instead, this Pi is not needed.
   const onResume: RawTerminalOptions["onResume"] = (set) => {
     let last: string | null = null;
+    const started = Date.now();
+    let waitingShown = false;
     const check = () => {
       if (redirect) return;
       if (redirected()) {
@@ -296,6 +299,10 @@ export async function runCommand(ctx: Ctx, piArgs: string[], deps: RunDeps = {})
         return;
       }
       const id = markedSession(socketPath);
+      if (!id && !last && !waitingShown && Date.now() - started >= 5000 && !holderGone()) {
+        waitingShown = true;
+        ctx.err("Waiting for PiFi on this host");
+      }
       if (!id || id === last) return;
       last = id;
       follow(id);

@@ -154,11 +154,15 @@ describe("pifi run", () => {
 
   it("passes through when no host agent runs here", async () => {
     const missing = join(stateDir(), "nowhere");
-    expect(passThroughReason([], { PIFI_STATE_DIR: missing }, true)).toBe("no host agent here");
+    const env = { PIFI_STATE_DIR: missing };
+    expect(passThroughReason([], env, true)).toBe("no host agent here");
+    expect(passThroughReason(["--version"], env, true)).toBe("pi --version");
+    expect(passThroughReason(["-p"], env, true)).toBe("pi -p");
     const pi = fakePi(0);
     const spawnHolder = vi.fn();
-    const c = ctx({ PIFI_STATE_DIR: missing });
+    const c = ctx(env);
     await runCommand(c.ctx, [], { ...quiet(), tty: true, spawnPi: pi.spawnPi, spawnHolder });
+    expect(c.errors).toEqual(["Local Pi only · no host agent here"]);
     expect(pi.spawned).toEqual([{ bin: "pi", args: [] }]);
     expect(spawnHolder).not.toHaveBeenCalled();
   });
@@ -178,7 +182,7 @@ describe("pifi run", () => {
       spawnHolder,
       hostAlive: async (env) => (await import("../src/local-holder.js")).hostAgentAlive(env, 300),
     });
-    expect(c.errors).toEqual(["PiFi's host agent is not running here; starting Pi without it."]);
+    expect(c.errors).toEqual(["Local Pi only · PiFi's host agent is not running here"]);
     expect(pi.spawned).toEqual([{ bin: "pi", args: ["-c"] }]);
     expect(spawnHolder).not.toHaveBeenCalled();
     // A live pid in host.pid is a running host agent.
@@ -336,6 +340,34 @@ describe("pifi run", () => {
     );
     expect(remove).toHaveBeenCalledTimes(1);
     expect(onLeave).toHaveBeenCalledTimes(1);
+  });
+
+  it("distinguishes slow adoption from failure, without repeating the warning", async () => {
+    const state = stateDir();
+    const socketPath = join(state, "runtime", "term-0000cafe.sock");
+    const c = ctx({ PIFI_STATE_DIR: state });
+    vi.useFakeTimers();
+    try {
+      await runCommand(c.ctx, [], {
+        ...quiet(),
+        tty: true,
+        spawnHolder: holderAt(socketPath),
+        accepts: async () => true,
+        run: async (opts) => {
+          opts.onResume?.(() => {});
+          vi.advanceTimersByTime(4000);
+          expect(c.errors).toEqual([]);
+          vi.advanceTimersByTime(4000);
+          expect(c.errors).toEqual(["Waiting for PiFi on this host"]);
+          writeFileSync(`${socketPath}.session`, "ses_adopted");
+          vi.advanceTimersByTime(1000);
+          return { reason: "detached" };
+        },
+      });
+      expect(c.errors.at(-1)).toContain("Reattach: pifi tui ses_adopted");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("re-registers after the session changes", async () => {
@@ -529,9 +561,7 @@ describe("pifi run", () => {
       vi.useRealTimers();
     }
     expect(kill).toHaveBeenCalled();
-    expect(c.errors).toEqual([
-      "PiFi could not start a holder (/tmp/holder.log); starting Pi without it.",
-    ]);
+    expect(c.errors).toEqual(["Local Pi only · holder did not start (/tmp/holder.log)"]);
     expect(pi.spawned).toEqual([{ bin: "pi", args: ["-c"] }]);
   });
 
