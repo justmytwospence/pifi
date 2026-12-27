@@ -347,6 +347,33 @@ describe("queued answers", () => {
     });
   });
 
+  it("discards the answers queued behind a request that did not get its answer", async () => {
+    const { session } = await setup();
+    session.discardQueuedFor("another-request");
+    expect(session.queuedAnswers()).toEqual({ "call-1": 1 });
+    session.discardQueuedFor(gate.id);
+    expect(session.queuedAnswers()).toEqual({});
+    expect(await session.onUiRequest(follow)).toMatchObject({ kind: "claim" });
+  });
+
+  it("binds answers a hook queued to the first request they answer", async () => {
+    const registry = new AdapterRegistry();
+    registry.setAdapters([
+      inline("q", {
+        onToolStart: (_e, ctx) =>
+          ctx.queueAnswers({ method: "input" }, [{ value: "one" }, { value: "two" }]),
+      }),
+    ]);
+    const { session } = open(registry);
+    await session.onToolStart({ toolCallId: "call-9", name: "t", args: {} });
+    expect(await session.onUiRequest(follow)).toMatchObject({
+      kind: "queued",
+      originRequestId: follow.id,
+    });
+    session.discardQueuedFor(follow.id);
+    expect(session.queuedAnswers()).toEqual({});
+  });
+
   it("expires when the owning tool call ends", async () => {
     const { session } = await setup();
     await session.onToolEnd({

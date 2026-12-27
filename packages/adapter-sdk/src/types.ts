@@ -32,6 +32,8 @@ export const ADAPTER_FEATURES = [
   "interaction.display.v1",
   /** The `composer.suggestion` placement validates. */
   "composer.suggestions.v1",
+  /** `ComposerSuggestion.accept` and `ComposerSuggestion.submit` validate. */
+  "composer.suggestions.v2",
   /** `ctx.runCommand` dispatches Pi slash commands from `onAction`, and `actions` supports `label`, `layout`, `active` and `disabled`. */
   "adapter.commands.v1",
   /** `TrackerSummary.role`, `TrackerSummary.quickAction`, and `UIRow.actions` validate and coordinate in the Status Footer. */

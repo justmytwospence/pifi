@@ -136,6 +136,29 @@ afterEach(async () => {
 }, 30000);
 
 describe.skipIf(!terminalSupport().ok)("terminal holder", () => {
+  it("never buffers dialog commands or their responses, and reports a lost control", async () => {
+    const holder = startHolder("sleep 30");
+    const first = await connect(holder.socketPath, { role: "control" });
+    first.send({ type: "answer_ui", id: "a", requestId: "q" });
+    await until(() => first.lines.some((l) => l.id === "a"));
+    expect(first.lines.find((l) => l.id === "a")).toMatchObject({
+      command: "answer_ui",
+      success: false,
+      holder: true,
+    });
+    const extension = await connect(holder.socketPath, { role: "extension" });
+    await new Promise((r) => setTimeout(r, 100));
+    expect(extension.lines.some((l) => l.type === "answer_ui")).toBe(false);
+    first.s.destroy();
+    await until(() => extension.lines.some((l) => l.type === "control_detached"));
+    extension.send({ type: "response", id: "b", command: "read_device_prompt", success: true });
+    extension.send({ type: "marker" });
+    await new Promise((r) => setTimeout(r, 100));
+    const second = await connect(holder.socketPath, { role: "control" });
+    await until(() => second.lines.some((l) => l.type === "marker"));
+    expect(second.lines.some((l) => l.id === "b")).toBe(false);
+  });
+
   it("disposes detached holders without affecting another scope", async () => {
     const first = makeRuntimeTerminalScope(PiTerminalProcess);
     const second = makeRuntimeTerminalScope(PiTerminalProcess);

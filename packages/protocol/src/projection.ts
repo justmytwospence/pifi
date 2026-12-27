@@ -14,12 +14,17 @@ export const QUEUE_CLEAR_FEATURE = "queueClear.v1";
 export const MCP_FEATURE = "mcp.v1";
 /** Host feature: the host answers `session.mcpSignIn` (Sign in from PiFi in any session). */
 export const MCP_SIGN_IN_FEATURE = "mcpSignIn.v1";
+/** Host feature: the host answers `session.devicePrompt` and marks interactions that have one. */
+export const DEVICE_PROMPT_FEATURE = "devicePrompt.v1";
 /** Host feature: the host answers `host.providers` and `host.providerSignIn` (model provider sign-in from PiFi). */
 export const PROVIDER_SIGN_IN_FEATURE = "providerSignIn.v1";
 /** Host feature: the host answers `host.activity`. `hostActivity.v1` already means input idle time. */
 export const HOST_QUEUE_ACTIVITY_FEATURE = "hostQueueActivity.v1";
 /** Host feature: the host runs `session.start` with `role: "overseer"` (the Desk). */
 export const OVERSEER_FEATURE = "overseer.v1";
+
+/** Contract, host and client feature: a suggestion may carry `accept` or `submit` for Pi's terminal. */
+export const SUGGESTION_HANDOFF_FEATURE = "composer.suggestions.v2";
 
 /** What a reader of adapter-made UI understands. */
 export interface UiReader {
@@ -35,6 +40,8 @@ export interface UiReader {
   trackers: boolean;
   /** `composer.suggestion` (`composer.suggestions.v1`). */
   suggestions: boolean;
+  /** `suggestion.accept` and `suggestion.submit` (`composer.suggestions.v2`). */
+  handoff: boolean;
   /** Footer roles, quick actions, and per-row actions (`composer.footer.v1`). */
   footer: boolean;
   /** Log nodes, action effects, composer actions and `tracker.detail` (`adapter.ui.v3`). */
@@ -54,6 +61,7 @@ export const FULL_UI_READER: UiReader = {
   nodes: true,
   trackers: true,
   suggestions: true,
+  handoff: true,
   footer: true,
   v3: true,
   v4: true,
@@ -68,6 +76,7 @@ export const V1_UI_READER: UiReader = {
   nodes: false,
   trackers: false,
   suggestions: false,
+  handoff: false,
   footer: false,
   v3: false,
   v4: false,
@@ -120,8 +129,26 @@ export function withoutQuota(panel: Panel): Panel {
   return { ...panel, contribution: { ...panel.contribution, tracker } };
 }
 
+/**
+ * The panel for a reader without `composer.suggestions.v2`, which would refuse the new fields. An
+ * offer loses `accept` and can still be copied. One that is only left to submit is removed: Pi
+ * withdrew it when it was accepted, and that is all such a reader was ever told.
+ */
+export function withoutHandoff(panel: Panel): Panel {
+  const suggestion = panel.contribution?.suggestion;
+  if (!panel.contribution || !suggestion) return panel;
+  if (suggestion.submit !== undefined) {
+    const { contribution: _c, state: _s, ...rest } = panel;
+    return { ...rest, node: null, webRenderer: false };
+  }
+  if (suggestion.accept === undefined) return panel;
+  const { accept: _a, ...offer } = suggestion;
+  return { ...panel, contribution: { ...panel.contribution, suggestion: offer } };
+}
+
 export function projectPanel(panel: Panel, reader: UiReader): Panel {
   let out = withoutQuota(panel);
+  if (!reader.handoff) out = withoutHandoff(out);
   if (!reader.v4 && out.contribution?.placement === "keyboard.shortcut") {
     const { contribution: _c, state: _s, ...rest } = out;
     return { ...rest, node: null, webRenderer: false };
@@ -248,6 +275,7 @@ export function projectHostEvent<E extends { type: string; data: unknown }>(even
         kind: _kind,
         display: _display,
         toolCallId: _toolCallId,
+        devicePrompt: _devicePrompt,
         ...rest
       } = event.data as Interaction;
       return { ...event, data: projectInteraction(rest as Interaction, V1_UI_READER) };

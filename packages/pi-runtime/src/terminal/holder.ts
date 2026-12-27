@@ -82,6 +82,14 @@ export function isTerminalReport(s: string): boolean {
 
 const MAX_BUFFER = 20_000;
 const MAX_TO_EXTENSION = 1000;
+/** Commands bound to the current control and extension: never buffered. */
+const ATTACHMENT_COMMANDS = new Set([
+  "enable_portable_ui",
+  "answer_ui",
+  "answer_status",
+  "read_device_prompt",
+]);
+const EXTENSION_MISSING = "Pi's PiFi extension is not connected";
 const EXIT_WAIT_MS = 5 * 60_000;
 
 export const HOLDER_QUEUE_FULL =
@@ -311,6 +319,21 @@ export function runHolder(cfg: HolderConfig): void {
       write(extension, line);
       return;
     }
+    // A dialog answer or a private read must never wait for a later extension.
+    if (rec && typeof rec.id === "string" && ATTACHMENT_COMMANDS.has(rec.type)) {
+      write(
+        control,
+        JSON.stringify({
+          type: "response",
+          id: rec.id,
+          command: rec.type,
+          success: false,
+          error: EXTENSION_MISSING,
+          holder: true,
+        }),
+      );
+      return;
+    }
     if (toExtension.length >= MAX_TO_EXTENSION) {
       // Reject the newest; the commands already accepted keep their FIFO order.
       if (
@@ -525,6 +548,14 @@ export function runHolder(cfg: HolderConfig): void {
             signal: typeof rec.signal === "string" ? rec.signal : null,
           };
         }
+        // Never keep their responses for a later control: a sign-in code is private, and an old
+        // receipt must not answer a new request with the same id.
+        if (
+          rec?.type === "response" &&
+          ATTACHMENT_COMMANDS.has(rec.command) &&
+          (!control || control.destroyed)
+        )
+          return;
         toControl(line);
         return;
       }
@@ -588,8 +619,11 @@ export function runHolder(cfg: HolderConfig): void {
         sendSizes();
         viewerInfo.delete(socket);
         sendViewers();
-      } else if (role === "control" && control === socket) control = null;
-      else if (role === "extension" && extension === socket) extension = null;
+      } else if (role === "control" && control === socket) {
+        control = null;
+        if (extension && !extension.destroyed)
+          write(extension, JSON.stringify({ type: "control_detached" }));
+      } else if (role === "extension" && extension === socket) extension = null;
     });
   });
 

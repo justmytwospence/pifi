@@ -1,4 +1,10 @@
-import type { Panel, ServerToClient, SyncState, TranscriptItem } from "@pifi/protocol";
+import {
+  CLIENT_CAPABILITIES,
+  type Panel,
+  type ServerToClient,
+  type SyncState,
+  type TranscriptItem,
+} from "@pifi/protocol";
 import { describe, expect, it } from "vitest";
 import { projectClientMessage, projectionIdFor } from "../src/client-projection.js";
 
@@ -159,6 +165,41 @@ describe("client capability projection", () => {
       new Set([...v2, "composer.suggestions.v1"] as const),
     );
     expect(withSug).toEqual(sugMsg);
+
+    // The terminal signals reach only a client that advertises composer.suggestions.v2.
+    const v1Suggestions = new Set([...v2, "composer.suggestions.v1"] as const);
+    const v2Suggestions = new Set([...v1Suggestions, "composer.suggestions.v2"] as const);
+    const step = (signals: { accept?: string; submit?: string }): Panel => ({
+      ...suggestionPanel,
+      node: { t: "code", text: "!i make" },
+      contribution: {
+        id: "next",
+        placement: "composer.suggestion",
+        suggestion: { text: "!i make", kind: "command", ...signals },
+      },
+    });
+    const frames = (p: Panel) =>
+      [
+        { type: "event", event: event("panel.updated", p) },
+        { type: "replay", seq: 3, events: [event("panel.updated", p)] },
+        { type: "snapshot", seq: 3, state: { panels: [p], scopes: [], clients: [] } },
+      ] as unknown as ServerToClient[];
+    const copyOnly = frames(step({}));
+    const toAccept = frames(step({ accept: "\x1b[>7733;1~" }));
+    const toSubmit = frames(step({ submit: "\x1b[>7733;2~" }));
+    for (const [i, frame] of toAccept.entries()) {
+      expect(projectClientMessage(frame, v1Suggestions)).toEqual(copyOnly[i]);
+      expect(projectClientMessage(frame, v2Suggestions)).toEqual(frame);
+    }
+    for (const frame of toSubmit) {
+      expect(JSON.stringify(projectClientMessage(frame, v1Suggestions))).not.toMatch(
+        /7733|composer\.suggestion/,
+      );
+      expect(projectClientMessage(frame, v2Suggestions)).toEqual(frame);
+    }
+    expect(projectionIdFor(v2Suggestions)).not.toBe(projectionIdFor(v1Suggestions));
+    // A client sends its projection back in `hello`, which takes at most 256 characters.
+    expect(projectionIdFor(new Set(CLIENT_CAPABILITIES)).length).toBeLessThanOrEqual(256);
 
     // Views without the new nodes: the view stays, its detail is redrawn.
     const mixed = projectClientMessage(message, new Set([...v1, "tool.views.v1"] as const));

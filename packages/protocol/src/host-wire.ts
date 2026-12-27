@@ -151,6 +151,13 @@ export const HostCommand = z.discriminatedUnion("type", [
     response: InteractionResponseSchema,
     deviceId: z.string(),
   }),
+  /** `devicePrompt.v1`: read a pending device sign-in's `DevicePrompt`, or null. */
+  z.object({
+    type: z.literal("session.devicePrompt"),
+    sessionId: z.string(),
+    interactionId: z.string(),
+    revision: z.number().int(),
+  }),
   z.object({
     type: z.literal("session.adapterAction"),
     sessionId: z.string(),

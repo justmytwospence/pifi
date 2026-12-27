@@ -108,6 +108,8 @@ export interface QueuedInteraction {
   toolCallId: string;
   adapterId: string | null;
   request: PiUiRequest;
+  /** The request whose answer queued this one (see `discardQueuedFor`). */
+  originRequestId: string;
 }
 
 export type UiRequestOutcome = QueuedInteraction | ClaimedInteraction;
@@ -138,6 +140,11 @@ interface QueueItem {
   adapterId: string | null;
   match: (req: PiUiRequest) => boolean;
   source: AnswerSource;
+  /**
+   * Shared by the answers queued together: the request they came from. Answers a hook queued
+   * ahead of any dialog take the first request they answer.
+   */
+  sequence: { requestId: string | null };
 }
 
 type CallResult<T> = { ok: true; value: T } | { ok: false };
@@ -447,14 +454,27 @@ export class AdapterSession {
 
     if (rest.length > 0) {
       const owner = claimed.claim.ownerToolCallId ?? this.latestToolCallId();
+      const sequence = { requestId: req.id };
       const items: QueueItem[] = rest.map((s) =>
         isQueuedStep(s)
-          ? { adapterId, match: toMatcher(s.match), source: s.response }
-          : { adapterId, match: shapeMatcher(s), source: s },
+          ? { adapterId, match: toMatcher(s.match), source: s.response, sequence }
+          : { adapterId, match: shapeMatcher(s), source: s, sequence },
       );
       if (!this.enqueue(owner, items, adapterId)) return { kind: "respond", response, queued: 0 };
     }
     return { kind: "respond", response, queued: rest.length };
+  }
+
+  /**
+   * Drop the answers queued behind `requestId`: its own answer did not reach Pi (the terminal or
+   * Pi settled it first, or delivery is unknown), so they answer questions nobody was asked.
+   */
+  discardQueuedFor(requestId: string): void {
+    for (const [toolCallId, items] of this.queues) {
+      const kept = items.filter((i) => i.sequence.requestId !== requestId);
+      if (kept.length === 0) this.queues.delete(toolCallId);
+      else this.queues.set(toolCallId, kept);
+    }
   }
 
   async onEntry(entry: SessionEntryInfo): Promise<void> {
@@ -605,7 +625,15 @@ export class AdapterSession {
       }
       items.shift();
       if (items.length === 0) this.queues.delete(toolCallId);
-      return { kind: "queued", response, toolCallId, adapterId: head.adapterId, request: req };
+      head.sequence.requestId ??= req.id;
+      return {
+        kind: "queued",
+        response,
+        toolCallId,
+        adapterId: head.adapterId,
+        request: req,
+        originRequestId: head.sequence.requestId,
+      };
     }
     return undefined;
   }
@@ -825,9 +853,10 @@ export class AdapterSession {
         if (refuse("queueAnswers")) return;
         if (!live() || responses.length === 0) return;
         const match = toMatcher(matcher);
+        const sequence = { requestId: null };
         this.enqueue(
           opts?.toolCallId ?? this.latestToolCallId(),
-          responses.map((source) => ({ adapterId, match, source })),
+          responses.map((source) => ({ adapterId, match, source, sequence })),
           adapterId,
         );
       },

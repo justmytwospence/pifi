@@ -35,7 +35,8 @@ export function deepLinkFor(i: {
   taskId?: string | null;
   interactionId?: string | null;
 }): string {
-  if (i.reason === "needs_input" && i.sessionId && i.interactionId) {
+  const input = i.reason === "needs_input" || i.reason === "unsupported_interaction";
+  if (input && i.sessionId && i.interactionId) {
     return `/code/${i.sessionId}?interaction=${i.interactionId}`;
   }
   if ((i.reason === "ready_for_review" || i.reason === "failed") && i.taskId) {

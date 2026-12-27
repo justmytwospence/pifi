@@ -2,6 +2,8 @@
 
 Test changed producers and consumers: successful updates, errors and cancellation, malformed or unrecognized payloads, absent and failed adapters, missing v2 features, portable fallback, restoration and cleanup, and relevant discovery and transport paths. Test standalone and terminal behavior as well as RPC. Unit tests, portable preview, real-Pi integration and terminal screen-reader proof are distinct evidence; none proves the others.
 
+Exercise a typed request with no adapter installed, terminal-first and phone-first completion, dropped receipt, stale notification, changed host generation and attachment loss. Assert the plugin outcome and that it is applied once. The suite checks its declared surfaces against producer call sites; a claim that a control exists is not proof it completes its workflow.
+
 Use Node 24 or newer and build PiFi with `pnpm build` in `$PIFI_DIR`. For a portable preview, from that checkout run:
 
 ```sh

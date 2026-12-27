@@ -313,6 +313,38 @@ describe("agent request transport", () => {
   );
 
   it.each([
+    [["adapterContract.v2", "composer.suggestions.v2"], true],
+    [["adapterContract.v2"], false],
+    [[], false],
+  ])("negotiates terminal offer signals before replay to %j", async (features, kept) => {
+    const accept = "\x1b[>7733;123~";
+    link.emit({
+      type: "panel.updated",
+      data: {
+        sessionId: "ses_a",
+        adapterId: "fixture",
+        slot: "@slot/offer",
+        title: "Command",
+        node: { t: "code", text: "!i echo ok" },
+        webRenderer: false,
+        mobileFallback: null,
+        contribution: {
+          id: "offer",
+          placement: "composer.suggestion",
+          suggestion: { kind: "command", text: "!i echo ok", accept },
+        },
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+    });
+    const advertised = (link as unknown as { advertisedFeatures: Set<string> }).advertisedFeatures;
+    for (const f of features) advertised.add(f);
+    await welcome(features);
+    await waitFor(() => frames.some((f) => f.type === "event"));
+    const sent = frames.find((f) => f.type === "event") as any;
+    expect(sent.event.data.contribution?.suggestion?.accept).toBe(kept ? accept : undefined);
+  });
+
+  it.each([
     [["adapterContract.v2", "quota.windows.v1"], true],
     [["adapterContract.v2"], false],
     [[], false],
@@ -374,6 +406,26 @@ describe("agent request transport", () => {
     answer({ commandId: "c2", ok: true, result: { lines: [], truncated: false } });
     await new Promise((r) => setTimeout(r, 50));
     expect(JSON.stringify(frames.filter((f) => f.type === "receipt"))).not.toContain("c2");
+  });
+
+  it("sends a sign-in code only on the socket that asked for it", async () => {
+    const command = {
+      type: "session.devicePrompt",
+      sessionId: "ses_a",
+      interactionId: "int_a",
+      revision: 1,
+    };
+    await welcome([]);
+    socket.send(JSON.stringify({ type: "command", commandId: "c1", command }));
+    await waitFor(() => onCommand.mock.calls.length === 1);
+    const answer = onCommand.mock.calls[0]![2] as (r: unknown) => void;
+    const before = connections;
+    socket.close();
+    await waitFor(() => connections > before);
+    await welcome([]);
+    answer({ commandId: "c1", ok: true, result: { userCode: "WXYZ-1234" } });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(JSON.stringify(frames)).not.toContain("WXYZ-1234");
   });
 
   it("advertises optional features but sends no agent frames before negotiation or to old coordinators", async () => {

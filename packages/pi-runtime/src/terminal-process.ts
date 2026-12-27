@@ -49,7 +49,7 @@ import {
 } from "./rpc-process.js";
 import { probePty } from "./terminal/spawn-helper.js";
 import type { PiTransport } from "./transport.js";
-import type { BridgeEvent, PiUiRequest, PiUiResponseBody } from "./types.js";
+import type { BridgeEvent, PiDialogRequest, PiUiRequest, PiUiResponseBody } from "./types.js";
 
 function resolveDist(rel: string): string {
   const sibling = fileURLToPath(new URL(`./${rel}`, import.meta.url));
@@ -698,9 +698,28 @@ export class PiTerminalProcess extends EventEmitter implements PiTransport {
         } else p.resolve(rec.data);
         return;
       }
-      case "extension_ui_request":
-        this.emit("ui_request", rec as PiUiRequest);
+      case "extension_ui_request": {
+        // Only `portable_ui_request` may carry a portable declaration.
+        const { portable: _, ...request } = rec;
+        this.emit("ui_request", request as PiUiRequest);
         return;
+      }
+      case "portable_ui_request": {
+        if (typeof rec.id !== "string" || rec.ack !== 1) return;
+        // An internal carrier shaped like an editor dialog (the existing interaction source).
+        // The host claims it by `portable` and never shows it as an editor.
+        const title = (rec.portable as { title?: unknown } | null)?.title;
+        this.emit("ui_request", {
+          type: "extension_ui_request",
+          id: rec.id,
+          method: "editor",
+          title: typeof title === "string" ? title : "",
+          ack: 1,
+          ...(typeof rec.runtimeId === "string" ? { runtimeId: rec.runtimeId } : {}),
+          portable: rec.portable ?? null,
+        } satisfies PiDialogRequest);
+        return;
+      }
       case "extension_ui_closed":
         this.emit("ui_closed", { id: String(rec.id), by: rec.by === "pi" ? "pi" : "terminal" });
         return;
@@ -749,6 +768,12 @@ export class PiTerminalProcess extends EventEmitter implements PiTransport {
           safeReload: this.safeReload,
           runtimeId: this.helloRuntimeId,
         });
+        // Every hello is a new attachment or runtime, which starts with portable dialogs off.
+        if (rec.portableUi === 1 && this.helloRuntimeId) {
+          this.request({ type: "enable_portable_ui", runtimeId: this.helloRuntimeId }, 5000).catch(
+            () => {},
+          );
+        }
         return;
       }
       case "holder_status":

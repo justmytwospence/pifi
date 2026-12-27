@@ -120,6 +120,19 @@ export const TrackerSummary = z
   })
   .strict();
 export type TrackerSummary = z.infer<typeof TrackerSummary>;
+/**
+ * `composer.suggestions.v2`: the only terminal input a suggestion may carry. The plugin makes one
+ * for each step of each offer and checks it on arrival. No key sends it, and it can hold no text.
+ */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: the escape byte is the point
+const SUGGESTION_SIGNAL = /^\x1b\[>7733;[0-9]{1,12}~$/;
+export function isSuggestionSignal(value: unknown): value is string {
+  return typeof value === "string" && SUGGESTION_SIGNAL.test(value);
+}
+const SuggestionSignal = z
+  .string()
+  .regex(SUGGESTION_SIGNAL, "Only a suggestion's own one-shot signal is allowed");
+
 /** Editable prompt or command text offered by a `composer.suggestion` contribution. */
 export const ComposerSuggestion = z
   .object({
@@ -127,8 +140,15 @@ export const ComposerSuggestion = z
     text: z.string().min(1).max(4000),
     /** Presentation hint (default "prompt"). */
     kind: z.enum(["prompt", "command"]).optional(),
+    /** `composer.suggestions.v2`: puts the offered command in Pi's empty editor. Submits nothing. */
+    accept: SuggestionSignal.optional(),
+    /** `composer.suggestions.v2`: submits the accepted command while it is unchanged in the editor. */
+    submit: SuggestionSignal.optional(),
   })
-  .strict();
+  .strict()
+  .refine((s) => s.accept === undefined || s.submit === undefined, {
+    message: "A suggestion is either to accept or to submit, not both",
+  });
 export type ComposerSuggestion = z.infer<typeof ComposerSuggestion>;
 const Common = {
   placement: ContributionPlacement,

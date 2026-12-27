@@ -9,6 +9,7 @@ import {
   CompletedUsageWatermark,
   type CoordinatorToHost,
   contributionSlot,
+  DEVICE_PROMPT_FEATURE,
   Diagnostic,
   endedByLettingGo,
   FILE_INDEX_FEATURE,
@@ -56,6 +57,7 @@ import {
   SESSION_SPAWN_FEATURE,
   Session,
   StreamDelta,
+  SUGGESTION_HANDOFF_FEATURE,
   type TermCoordinatorMsg,
   type TermServerToViewer,
   TranscriptItem,
@@ -138,6 +140,8 @@ interface Conn {
   mcp: boolean;
   /** The host answers `session.mcpSignIn`. */
   mcpSignIn: boolean;
+  /** The host answers `session.devicePrompt`. */
+  devicePrompt: boolean;
   /** The host answers `projectSettings.*` and reports watched checkouts' settings. */
   projectSettings?: boolean;
   /** The host answers `workspace.status` with `landed` and `workspace.remove` with `checkInUse`. */
@@ -370,6 +374,11 @@ export class HostHub {
     return this.isConnected(hostId) && this.conns.get(hostId)?.projectSettings === true;
   }
 
+  /** The host is connected and reads pending device sign-ins (`session.devicePrompt`). */
+  supportsDevicePrompt(hostId: string): boolean {
+    return this.isConnected(hostId) && this.conns.get(hostId)?.devicePrompt === true;
+  }
+
   /** The host is connected and reports `git.landed` and refuses removing a worktree in use. */
   supportsWorkspaceLanded(hostId: string): boolean {
     return this.isConnected(hostId) && this.conns.get(hostId)?.workspaceLanded === true;
@@ -423,8 +432,9 @@ export class HostHub {
   /**
    * Send a command and resolve with its receipt (ok or error). Rejects `host_unreachable` when
    * the host is not connected and `timeout` after `timeoutMs`. Commands still awaiting a receipt
-   * are normally re-sent with the same commandId when the host reconnects. Checkout grants
-   * and live activity reads are single-send and tied to the current connection.
+   * are normally re-sent with the same commandId when the host reconnects. Checkout grants,
+   * live activity reads and private device sign-in reads are single-send and tied to the current
+   * connection.
    */
   send(
     hostId: string,
@@ -439,7 +449,8 @@ export class HostHub {
     const provision = command.type === "checkout.provision";
     const activity = command.type === "host.activity";
     // Never sent twice: a replacement connection must not repeat a save or a command.
-    const bound = activity || hostToolFeature(command.type) !== null;
+    const bound =
+      activity || command.type === "session.devicePrompt" || hostToolFeature(command.type) !== null;
     const validated = HostCommand.safeParse(command);
     if (!validated.success) {
       return Promise.reject(
@@ -630,6 +641,7 @@ export class HostHub {
     if (command.type === "session.clearQueue") return conn.queueClear;
     if (command.type === "session.mcp" || command.type === "session.mcpAction") return conn.mcp;
     if (command.type === "session.mcpSignIn") return conn.mcpSignIn;
+    if (command.type === "session.devicePrompt") return conn.devicePrompt === true;
     if (command.type === "host.activity") return conn.features.has(HOST_QUEUE_ACTIVITY_FEATURE);
     const tool = hostToolFeature(command.type);
     if (tool) return conn.features.has(tool);
@@ -815,6 +827,7 @@ export class HostHub {
         ...HOST_TOOL_FEATURES,
         PI_KEYMAP_FEATURE,
         QUOTA_WINDOWS_FEATURE,
+        SUGGESTION_HANDOFF_FEATURE,
         LEDGER_FEATURE,
         LEDGER_WORK_FEATURE,
         SESSION_FEED_FEATURE,
@@ -835,6 +848,7 @@ export class HostHub {
       queueClear: hello.features?.includes(QUEUE_CLEAR_FEATURE) === true,
       mcp: hello.features?.includes(MCP_FEATURE) === true,
       mcpSignIn: hello.features?.includes(MCP_SIGN_IN_FEATURE) === true,
+      devicePrompt: hello.features?.includes(DEVICE_PROMPT_FEATURE) === true,
       providerSignIn: hello.features?.includes(PROVIDER_SIGN_IN_FEATURE) === true,
       overseer: hello.features?.includes(OVERSEER_FEATURE) === true,
       media: hello.features?.includes(MEDIA_FEATURE) === true,

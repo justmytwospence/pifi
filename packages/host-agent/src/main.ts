@@ -5,6 +5,7 @@ import { detectPi, hostPidPath, type PiDetection, terminalSupport } from "@pifi/
 import {
   ADAPTER_CONTRACT_FEATURE,
   CHECKOUT_PROVISION_FEATURE,
+  DEVICE_PROMPT_FEATURE,
   FILE_INDEX_FEATURE,
   GIT_CONFLICTS_FEATURE,
   GIT_GRAPH_FEATURE,
@@ -29,6 +30,7 @@ import {
   SESSION_FEED_FEATURE,
   SESSION_SLEEP_FEATURE,
   SESSION_SPAWN_FEATURE,
+  SUGGESTION_HANDOFF_FEATURE,
   WORKSPACE_ACTIONS_FEATURE,
   WORKSPACE_EDIT_FEATURE,
   WORKSPACE_LANDED_FEATURE,
@@ -270,9 +272,11 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
         HOST_RESOURCES_FEATURE,
         PI_KEYMAP_FEATURE,
         QUOTA_WINDOWS_FEATURE,
+        SUGGESTION_HANDOFF_FEATURE,
         QUEUE_CLEAR_FEATURE,
         MCP_FEATURE,
         MCP_SIGN_IN_FEATURE,
+        DEVICE_PROMPT_FEATURE,
         PROVIDER_SIGN_IN_FEATURE,
         OVERSEER_FEATURE,
         GIT_LOG_FEATURE,
@@ -301,7 +305,7 @@ export async function runHostAgent(opts: RunHostAgentOptions = {}): Promise<Host
     onCommand: (commandId, command, sendReceipt) => {
       // A command still in flight when stop() closes the DB must not crash the process.
       router.handle(commandId, command, sendReceipt).catch((err: unknown) => {
-        if (sendReceipt) log.warn({ commandId }, "host activity read aborted");
+        if (sendReceipt) log.warn({ commandId }, "connection-bound command aborted");
         else if (checkoutCommandType(command)) log.warn({ commandId }, "checkout command aborted");
         else log.warn({ commandId, err: (err as Error)?.message }, "command aborted");
       });

@@ -13,7 +13,9 @@
  * patched, `remoteDialogs` is false and the host tells remote clients to answer in the terminal.
  *
  * Other extensions that draw a custom terminal dialog can also ask the same question as a
- * web-only dialog through `pifi.remote-ui.v1` on `pi.events`; the first answer wins.
+ * web-only dialog through `pifi.remote-ui.v1` on `pi.events`; the first answer wins. Once a host
+ * has sent `enable_portable_ui`, that service also offers `present`, a typed dialog. Answers to
+ * every dialog are acknowledged (`answer_ui`) and can be looked up again (`answer_status`).
  *
  * Launched mode: in a holder `pifi run` started (`PIFI_LAUNCH=terminal`), the extension writes the
  * meta beside the holder's socket (`enroll.ts`) so the host agent adopts the holder, and installs
@@ -53,6 +55,86 @@ type Body = { value?: string; confirmed?: boolean; cancelled?: boolean };
 interface Pending {
   request: Json;
   onRemote(body: Body): void;
+  /** A portable dialog (`present`): takes the typed answer. */
+  onPortable?(answer: Answer): void;
+  /** A device sign-in's private code; never part of `request`. */
+  devicePrompt?(): unknown;
+}
+
+/** Local structural copy of the protocol's `InteractionResponse` (this module stays import-safe). */
+type Answer =
+  | { kind: "form"; values: Json }
+  | { kind: "confirm"; confirmed: boolean }
+  | { kind: "action"; actionId: string }
+  | { kind: "cancel" };
+
+type Winner = "terminal" | "pi" | "host";
+
+/** A dialog open in the terminal. */
+interface Shown {
+  /** An editor answered remotely: closed with Esc once it is the visible dialog. */
+  answered?: boolean;
+  /** Set while its Esc is on the way: called once it closed. */
+  release?: () => void;
+}
+
+/** How long an Esc may take to close an editor (an external editor in front of it takes the key). */
+const DISMISS_MS = 5000;
+
+const DISPOSITIONS = 128;
+
+const isRecord = (v: unknown): v is Json =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** Insert into a map that keeps only its newest entries. */
+function remember<V>(map: Map<string, V>, key: string, value: V): void {
+  map.delete(key);
+  map.set(key, value);
+  if (map.size > DISPOSITIONS) map.delete(map.keys().next().value as string);
+}
+
+/** A typed answer of the shape a portable dialog takes; the host validates it against the dialog. */
+function typedAnswer(raw: unknown): Answer | null {
+  if (!isRecord(raw)) return null;
+  if (raw.kind === "cancel") return { kind: "cancel" };
+  if (raw.kind === "confirm" && typeof raw.confirmed === "boolean")
+    return { kind: "confirm", confirmed: raw.confirmed };
+  if (raw.kind === "action" && typeof raw.actionId === "string")
+    return { kind: "action", actionId: raw.actionId };
+  if (raw.kind === "form" && isRecord(raw.values)) return { kind: "form", values: raw.values };
+  return null;
+}
+
+/** A standard dialog's answer body, or null when it does not fit the dialog's method. */
+function dialogBody(method: unknown, raw: unknown): Body | null {
+  if (!isRecord(raw)) return null;
+  if (raw.cancelled === true) return { cancelled: true };
+  if (method === "confirm")
+    return typeof raw.confirmed === "boolean" ? { confirmed: raw.confirmed } : null;
+  return typeof raw.value === "string" ? { value: raw.value } : null;
+}
+
+/** The private sign-in code, bounded; null when absent, malformed or expired. */
+function devicePromptOf(raw: unknown): Json | null {
+  if (!isRecord(raw)) return null;
+  const { verificationUri, userCode, expiresAt } = raw;
+  if (
+    typeof verificationUri !== "string" ||
+    verificationUri.length > 2048 ||
+    typeof userCode !== "string" ||
+    !userCode ||
+    userCode.length > 128 ||
+    typeof expiresAt !== "string" ||
+    !(Date.parse(expiresAt) > Date.now())
+  )
+    return null;
+  try {
+    const url = new URL(verificationUri);
+    if (url.protocol !== "https:" || url.username || url.password) return null;
+  } catch {
+    return null;
+  }
+  return { verificationUri, userCode, expiresAt };
 }
 
 function messageText(message: any): string {
@@ -231,6 +313,13 @@ export default function pifiTerminal(
   let remoteDialogs = false;
   let entryCount = 0;
   const pending = new Map<string, Pending>();
+  /** Who settled each recent dialog, and each recent answer attempt's outcome (never values). */
+  const winners = new Map<string, Winner>();
+  const dispositions = new Map<string, { status: "accepted" | "closed"; by?: Winner }>();
+  /** The attachment whose host enabled portable dialogs; -1 while none has. */
+  let portableAttachment = -1;
+  /** The id of the assistant message being streamed, so a re-attached host keeps item ids. */
+  let messageId: string | null = null;
   const early: any[] = [];
   const queue = { steering: [] as string[], followUp: [] as string[] };
   let socket: Socket | null = null;
@@ -414,6 +503,7 @@ export default function pifiTerminal(
         // A held Pi writes the meta for the session a `/new` switches to (see writeLaunchMeta):
         // the host may then end this session and adopt the next as a session of its own.
         switchMeta: true,
+        portableUi: 1,
       });
     } catch {
       // never throw into Pi
@@ -432,6 +522,21 @@ export default function pifiTerminal(
 
   // ---- dialogs ----
 
+  /** Marks a request whose answer is acknowledged (`answer_ui`). */
+  const acked = (): Json => ({ ack: 1, runtimeId: channel.runtimeId });
+
+  /** The dialog closed here, not through a remote answer. */
+  const closed = (id: string, by: "terminal" | "pi"): void => {
+    remember(winners, id, by);
+    send({ type: "extension_ui_closed", id, by });
+  };
+
+  /** Take a pending request once, for a remote answer. */
+  const take = (id: string): void => {
+    remember(winners, id, "host");
+    pending.delete(id);
+  };
+
   const parseBody = (method: string, body: Body): unknown => {
     if (method === "confirm") return body.cancelled ? false : body.confirmed === true;
     return body.cancelled ? undefined : body.value;
@@ -446,6 +551,47 @@ export default function pifiTerminal(
     return typeof initial === "string" && Array.isArray(options) && options.includes(initial)
       ? { initial }
       : {};
+  };
+
+  /** The dialogs open in the terminal, the visible one last (Pi stacks them the same way). */
+  const shown: Shown[] = [];
+  /** Settles once the Esc on its way has closed its editor. No dialog opens before that. */
+  let dismissing: Promise<void> | null = null;
+
+  /**
+   * Close the visible dialog with Esc if it is an editor answered remotely: Pi's editor takes no
+   * abort signal. The key travels through the holder's pty and goes to whatever has focus when it
+   * arrives, so it is sent only for the visible dialog, one at a time.
+   */
+  const dismissTop = (): void => {
+    const top = shown.at(-1);
+    if (dismissing || !top?.answered) return;
+    dismissing = new Promise((resolve) => {
+      const release = () => {
+        clearTimeout(timer);
+        top.release = undefined;
+        dismissing = null;
+        resolve();
+      };
+      const timer = setTimeout(release, DISMISS_MS);
+      timer.unref?.();
+      top.release = release;
+    });
+    send({ type: "holder_keys", data: "\u001b" });
+  };
+
+  /** Open a dialog in the terminal, never while an Esc meant for another one is on its way. */
+  const show = async (open: () => unknown, dialog: Shown = {}): Promise<unknown> => {
+    while (dismissing) await dismissing;
+    if (dialog.answered) return undefined; // answered remotely before it could open
+    shown.push(dialog);
+    try {
+      return await open();
+    } finally {
+      shown.splice(shown.indexOf(dialog), 1);
+      dialog.release?.();
+      dismissTop();
+    }
   };
 
   const race = (
@@ -474,6 +620,7 @@ export default function pifiTerminal(
       title,
       ...extra,
       ...(opts?.timeout ? { timeout: opts.timeout } : {}),
+      ...acked(),
     };
     return new Promise((resolve) => {
       let done = false;
@@ -493,20 +640,16 @@ export default function pifiTerminal(
       });
       send(request);
       Promise.resolve()
-        .then(() => orig.call(ui, title, second, { ...(opts ?? {}), signal }))
+        .then(() => show(() => orig.call(ui, title, second, { ...(opts ?? {}), signal })))
         .then(
           (value) => {
             if (ac.signal.aborted) return;
-            send({
-              type: "extension_ui_closed",
-              id,
-              by: opts?.signal?.aborted ? "pi" : "terminal",
-            });
+            closed(id, opts?.signal?.aborted ? "pi" : "terminal");
             finish(value);
           },
           () => {
             if (ac.signal.aborted) return;
-            send({ type: "extension_ui_closed", id, by: "terminal" });
+            closed(id, "terminal");
             finish(method === "confirm" ? false : undefined);
           },
         );
@@ -526,10 +669,12 @@ export default function pifiTerminal(
       method: "editor",
       title,
       ...(prefill !== undefined ? { prefill } : {}),
+      ...acked(),
     };
     return new Promise((resolve) => {
       let done = false;
       let remote = false;
+      const dialog: Shown = {};
       const finish = (value: unknown) => {
         if (done) return;
         done = true;
@@ -540,26 +685,62 @@ export default function pifiTerminal(
         request,
         onRemote: (body) => {
           remote = true;
-          // The terminal editor takes no abort signal: dismiss it with Esc.
-          send({ type: "holder_keys", data: "\u001b" });
-          finish(parseBody("editor", body));
+          dialog.answered = true;
+          const value = parseBody("editor", body);
+          dismissTop();
+          // The caller may open its next dialog as soon as it has the answer, so it gets it once
+          // this editor closed. One under another dialog closes later, when it is visible again.
+          if (dialog.release && dismissing) void dismissing.then(() => finish(value));
+          else finish(value);
         },
       });
       send(request);
       Promise.resolve()
-        .then(() => orig.call(ui, title, prefill))
+        .then(() => show(() => orig.call(ui, title, prefill), dialog))
         .then(
           (value) => {
             if (remote) return;
-            send({ type: "extension_ui_closed", id, by: "terminal" });
+            closed(id, "terminal");
             finish(value);
           },
           () => {
             if (remote) return;
-            send({ type: "extension_ui_closed", id, by: "terminal" });
+            closed(id, "terminal");
             finish(undefined);
           },
         );
+    });
+  };
+
+  /** A request shown only to remote clients, until answered or aborted. */
+  const remoteWait = <T>(
+    id: string,
+    request: Json,
+    signal: AbortSignal | undefined,
+    aborted: T,
+    entry: (finish: (value: T) => void) => Omit<Pending, "request">,
+  ): Promise<T> => {
+    if (signal?.aborted) return Promise.resolve(aborted);
+    // Entries describing this dialog must reach the host before its request.
+    flushEntries();
+    return new Promise((resolve) => {
+      let done = false;
+      const onAbort = () => {
+        closed(id, signal?.reason === "pi" ? "pi" : "terminal");
+        finish(aborted);
+      };
+      const finish = (value: T) => {
+        if (done) return;
+        done = true;
+        remoteBacked--;
+        pending.delete(id);
+        signal?.removeEventListener("abort", onAbort);
+        resolve(value);
+      };
+      remoteBacked++;
+      pending.set(id, { request, ...entry(finish) });
+      signal?.addEventListener("abort", onAbort, { once: true });
+      send(request);
     });
   };
 
@@ -570,35 +751,43 @@ export default function pifiTerminal(
     fields: Json,
     signal?: AbortSignal,
   ): Promise<any> => {
-    const dflt = method === "confirm" ? false : undefined;
-    if (signal?.aborted) return Promise.resolve(dflt);
-    // Entries describing this dialog must reach the host before its request.
-    flushEntries();
     const id = randomUUID();
-    const request: Json = { type: "extension_ui_request", id, method, title, ...fields };
-    return new Promise((resolve) => {
-      let done = false;
-      const onAbort = () => {
-        send({
-          type: "extension_ui_closed",
-          id,
-          by: signal?.reason === "pi" ? "pi" : "terminal",
-        });
-        finish(dflt);
-      };
-      const finish = (value: unknown) => {
-        if (done) return;
-        done = true;
-        remoteBacked--;
-        pending.delete(id);
-        signal?.removeEventListener("abort", onAbort);
-        resolve(value);
-      };
-      remoteBacked++;
-      pending.set(id, { request, onRemote: (body) => finish(parseBody(method, body)) });
-      signal?.addEventListener("abort", onAbort, { once: true });
-      send(request);
-    });
+    const request: Json = {
+      type: "extension_ui_request",
+      id,
+      method,
+      title,
+      ...fields,
+      ...acked(),
+    };
+    const dflt = method === "confirm" ? false : undefined;
+    return remoteWait<unknown>(id, request, signal, dflt, (finish) => ({
+      onRemote: (body) => finish(parseBody(method, body)),
+    }));
+  };
+
+  /** A typed dialog (`pifi.remote-ui.v1` `present`); rejects when it cannot be serialized. */
+  const present = (
+    spec: unknown,
+    opts?: { signal?: AbortSignal; getDevicePrompt?: () => unknown },
+  ): Promise<Answer> => {
+    const id = randomUUID();
+    const request: Json = { type: "portable_ui_request", id, portable: spec, ...acked() };
+    try {
+      if (!isRecord(spec)) throw new Error("A portable dialog must be an object");
+      JSON.stringify(request);
+    } catch (e) {
+      return Promise.reject(e);
+    }
+    return remoteWait<Answer>(id, request, opts?.signal, { kind: "cancel" }, (finish) => ({
+      onRemote: (body) => {
+        if (body.cancelled) finish({ kind: "cancel" });
+      },
+      onPortable: finish,
+      ...(typeof opts?.getDevicePrompt === "function"
+        ? { devicePrompt: opts.getDevicePrompt }
+        : {}),
+    }));
   };
 
   const remoteUi = {
@@ -611,6 +800,9 @@ export default function pifiTerminal(
     editor: (title: string, prefill?: string, opts?: { signal?: AbortSignal }) =>
       remoteOnly("editor", title, prefill !== undefined ? { prefill } : {}, opts?.signal),
   };
+
+  const portableEnabled = (): boolean =>
+    portableAttachment === attachment && !!socket && !socket.destroyed;
 
   const fire = (method: string, fields: Json) =>
     send({ type: "extension_ui_request", id: randomUUID(), method, ...fields });
@@ -642,6 +834,14 @@ export default function pifiTerminal(
         ui.editor = wrap((title: string, prefill: unknown) =>
           raceEditor(ui, origEditor, title, prefill),
         );
+      }
+      const origCustom = ui.custom;
+      if (typeof origCustom === "function") {
+        // Not remote: only tracked, since it takes the keys of an editor under it.
+        ui.custom = (factory: unknown, options?: any) =>
+          options?.overlay && options.overlayOptions?.nonCapturing
+            ? origCustom.call(ui, factory, options)
+            : show(() => origCustom.call(ui, factory, options));
       }
       const origNotify = ui.notify;
       if (typeof origNotify === "function") {
@@ -704,9 +904,117 @@ export default function pifiTerminal(
     else send({ type: "response", id, command, success: true, data });
   };
 
+  const handleControl = (cmd: any): void => {
+    const id = cmd.id;
+    const type = String(cmd.type);
+    // Never queued: they belong to the attachment that sent them.
+    if (!ctx) {
+      respond(id, type, undefined, "Session is not ready");
+      return;
+    }
+    const current = cmd.runtimeId === channel.runtimeId;
+    const requestId = String(cmd.requestId ?? "");
+    const key = JSON.stringify([cmd.runtimeId, requestId, cmd.attemptId]);
+    switch (type) {
+      case "enable_portable_ui":
+        if (!current) {
+          respond(id, type, undefined, "Stale runtime");
+          return;
+        }
+        portableAttachment = attachment;
+        respond(id, type);
+        return;
+      case "read_device_prompt": {
+        const entry = current ? pending.get(requestId) : undefined;
+        let prompt: Json | null = null;
+        try {
+          prompt = devicePromptOf(entry?.devicePrompt?.());
+        } catch {
+          // a failing producer shows no code
+        }
+        respond(id, type, { prompt });
+        return;
+      }
+      case "answer_status": {
+        const known = dispositions.get(key);
+        if (known) {
+          respond(id, type, known);
+          return;
+        }
+        // A reload forgets what the previous runtime accepted.
+        if (!current) {
+          respond(id, type, { status: "unknown" });
+          return;
+        }
+        if (pending.has(requestId)) {
+          respond(id, type, { status: "pending" });
+          return;
+        }
+        const by = winners.get(requestId);
+        respond(id, type, by ? { status: "closed", by } : { status: "unknown" });
+        return;
+      }
+      case "answer_ui": {
+        if (typeof cmd.attemptId !== "string" || !cmd.attemptId || !requestId) {
+          respond(id, type, undefined, "Invalid answer");
+          return;
+        }
+        const known = dispositions.get(key);
+        if (known) {
+          respond(id, type, known);
+          return;
+        }
+        const entry = current ? pending.get(requestId) : undefined;
+        if (!entry) {
+          const outcome = {
+            status: "closed" as const,
+            by: (current && winners.get(requestId)) || ("pi" as const),
+          };
+          remember(dispositions, key, outcome);
+          respond(id, type, outcome);
+          return;
+        }
+        let deliver: () => void;
+        if (entry.onPortable) {
+          const answer = typedAnswer(cmd.answer);
+          if (!answer) {
+            respond(id, type, undefined, "Invalid answer");
+            return;
+          }
+          deliver = () => entry.onPortable?.(answer);
+        } else {
+          const body = dialogBody(entry.request.method, cmd.answer);
+          if (!body) {
+            respond(id, type, undefined, "Invalid answer");
+            return;
+          }
+          deliver = () => entry.onRemote(body);
+        }
+        take(requestId);
+        remember(dispositions, key, { status: "accepted" });
+        deliver();
+        respond(id, type, { status: "accepted" });
+        return;
+      }
+    }
+  };
+
   const handleCommand = (cmd: any): void => {
     const id = cmd.id;
     const type = String(cmd.type);
+    if (
+      type === "enable_portable_ui" ||
+      type === "answer_ui" ||
+      type === "answer_status" ||
+      type === "read_device_prompt"
+    ) {
+      try {
+        handleControl(cmd);
+      } catch (err) {
+        respond(id, type, undefined, err instanceof Error ? err.message : String(err));
+      }
+      return;
+    }
     if (!ctx) {
       // Automatic requests are tied to this attachment and must never be replayed.
       if (type === "reload_if_safe") {
@@ -1112,7 +1420,15 @@ export default function pifiTerminal(
     if (!msg || typeof msg !== "object") return;
     if (channel.receive(msg)) return;
     if (msg.type === "extension_ui_response") {
-      pending.get(String(msg.id))?.onRemote(msg as Body);
+      // Older hosts. A portable dialog only takes a cancel here.
+      const entry = pending.get(String(msg.id));
+      if (!entry || (entry.onPortable && msg.cancelled !== true)) return;
+      remember(winners, String(msg.id), "host");
+      entry.onRemote(msg as Body);
+      return;
+    }
+    if (msg.type === "control_detached") {
+      portableAttachment = -1;
       return;
     }
     if (msg.type === "control_attached") {
@@ -1151,12 +1467,14 @@ export default function pifiTerminal(
     });
     s.on("error", () => {
       if (socket === s) {
+        portableAttachment = -1;
         channel.onDisconnect();
         socket = null;
       }
     });
     s.on("close", () => {
       if (socket === s) {
+        portableAttachment = -1;
         channel.onDisconnect();
         socket = null;
       }
@@ -1208,7 +1526,7 @@ export default function pifiTerminal(
     pi.events?.on?.(REMOTE_UI_CHANNEL, (data: unknown) => {
       const r = data as { version?: number; ui?: unknown; provider?: string } | undefined;
       if (r?.version !== 1 || r.ui || !socket) return;
-      r.ui = remoteUi;
+      r.ui = portableEnabled() ? { ...remoteUi, present } : remoteUi;
       r.provider = "pifi";
     });
   } catch {
@@ -1277,7 +1595,6 @@ export default function pifiTerminal(
 
   for (const name of [
     "agent_start",
-    "message_start",
     "tool_execution_start",
     "tool_execution_update",
     "tool_execution_end",
@@ -1285,6 +1602,15 @@ export default function pifiTerminal(
   ]) {
     on(name, (event) => send(event));
   }
+  /** Events of the streaming assistant message carry its id. */
+  const tagged = (event: any, frame: Json): Json =>
+    messageId && (event?.message?.role ?? "assistant") === "assistant"
+      ? { ...frame, pifiMessageId: messageId }
+      : frame;
+  on("message_start", (event) => {
+    if (event?.message?.role === "assistant") messageId = randomUUID();
+    send(tagged(event, event));
+  });
   on("message_start", (event) => {
     if (event?.message?.role !== "user") return;
     const text = messageText(event.message);
@@ -1297,9 +1623,10 @@ export default function pifiTerminal(
       }
     }
   });
-  on("message_update", (event) => send(jsonMessageUpdate(event)));
+  on("message_update", (event) => send(tagged(event, jsonMessageUpdate(event))));
   on("message_end", (event) => {
-    send(event);
+    send(tagged(event, event));
+    if (event?.message?.role === "assistant") messageId = null;
     flushEntries();
   });
   on("turn_end", () => {
@@ -1359,6 +1686,8 @@ export default function pifiTerminal(
     if (evidenceOn) writeTty(FOCUS_ON);
   });
   on("session_shutdown", (event) => {
+    // Nothing reads a private sign-in code after this.
+    for (const p of pending.values()) delete p.devicePrompt;
     readiness.dispose();
     stopEvidence();
     mcp.stop();

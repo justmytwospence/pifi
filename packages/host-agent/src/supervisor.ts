@@ -16,15 +16,11 @@ import {
   type AdapterEffect,
   type AdapterRegistry,
   type AdapterSession,
-  type ClaimedInteraction,
-  genericClaim,
   genericStatusPanel,
   genericWidgetPanel,
   piAgentDir,
-  type PiUiRequest as SdkUiRequest,
 } from "@pifi/adapter-sdk";
 import {
-  type BridgeEvent,
   branchSession,
   type DeliveryEvidence,
   type EnrollMeta,
@@ -38,7 +34,6 @@ import {
   type McpState,
   type MediaSink,
   messagesToItems,
-  type PiDialogRequest,
   type PiEvent,
   type PiShutdown,
   type PiUiRequest,
@@ -66,6 +61,7 @@ import {
   canonicalPolicyJson,
   codemodeToolView,
   contributionSlot,
+  type DevicePrompt,
   type Diagnostic,
   type HostPolicyBoundary,
   HostPolicySampleRequest,
@@ -101,12 +97,18 @@ import {
   type TranscriptItem,
   titleFrom,
   type UINode,
-  ui,
 } from "@pifi/protocol";
 import type { AdapterCatalog } from "./adapters.js";
 import type { AgentBroker, AgentBrokerHandle } from "./agent-broker.js";
 import { ConnectorUpdate, type ConnectorUpdateState } from "./connector-update.js";
 import type { HostDb } from "./db/index.js";
+import {
+  clearDialogs,
+  type DialogClaim,
+  Dialogs,
+  forgetDialog,
+  PI_EXITED_SUMMARY,
+} from "./dialogs.js";
 import { formatGenericStatus, genericStatusWords } from "./generic-status.js";
 import { launchedHolders } from "./launched-sessions.js";
 import type { CoordinatorLink } from "./link.js";
@@ -131,6 +133,20 @@ import {
 import { ProviderSignIns } from "./provider-signin.js";
 import { TickThrottle } from "./tick-throttle.js";
 
+export {
+  PI_CLOSED_SUMMARY,
+  PI_EXITED_SUMMARY,
+  QUEUED_ANSWER_SUMMARY,
+  summarizeResponse,
+  TERMINAL_ANSWERED,
+  TERMINAL_PROMPT_TEXT,
+  TERMINAL_PROMPT_TITLE,
+  terminalPromptPresentation,
+  UNSUPPORTED_TEXT,
+  UNSUPPORTED_TITLE,
+  unsupportedPresentation,
+} from "./dialogs.js";
+
 export const RESTART_NOTICE = "Host agent restarted while Pi was working; resume to continue";
 export const RESTART_DETAIL = "Host agent restarted";
 export const RESTART_TERMINAL_LOST_DETAIL =
@@ -138,12 +154,6 @@ export const RESTART_TERMINAL_LOST_DETAIL =
 /** The notice for a terminal session whose holder was gone (or unusable) when the agent came back. */
 export const terminalLostNotice = (reason: string): string =>
   `Host agent restarted and the terminal session had ended (${reason}); resume to continue`;
-export const QUEUED_ANSWER_SUMMARY = "Answered from your earlier form";
-export const PI_CLOSED_SUMMARY = "Pi closed this question (timeout or abort)";
-export const PI_EXITED_SUMMARY = "Pi exited before this question was answered";
-export const UNSUPPORTED_TITLE = "Terminal-only interface requested";
-export const UNSUPPORTED_TEXT =
-  "An extension opened a terminal-only dialog. In RPC mode Pi gave it no answer, so the extension continued without one.";
 export const PROMPT_NOT_SENT = "The launch prompt was not sent to Pi";
 export const PROMPT_NOT_SENT_LIVE = "Session was already live; the initial prompt was not sent";
 /** What a person can do about a command that needs a live session, by command. */
@@ -202,27 +212,12 @@ export function lostRuntime(
 ): "interrupted" | "stopped" {
   return rec.runtime === "idle" && !rec.compacting ? "stopped" : "interrupted";
 }
-export const TERMINAL_PROMPT_TITLE = "Waiting in the terminal";
-export const TERMINAL_PROMPT_TEXT =
-  "This dialog can only be answered in the terminal where Pi is running.";
-export const TERMINAL_ANSWERED = "Answered in the terminal";
 export const REATTACH_EXPIRED =
   "Host agent restarted; if Pi is still asking, the question appears again";
 /** Panel adapter id for the generic status and widget panels. */
 export const GENERIC_ADAPTER_ID = "generic";
 /** Slot of the generic Status tracker (a `composer.tracker` contribution). */
 export const STATUS_TRACKER_SLOT = contributionSlot("status");
-
-/** What a claim says about its dialog beyond how to draw it: its kind, the room it wants and its tool call. */
-function claimFacts(
-  outcome: ClaimedInteraction,
-): Pick<Interaction, "kind" | "display" | "toolCallId"> {
-  return {
-    ...(outcome.claim.kind ? { kind: outcome.claim.kind } : {}),
-    ...(outcome.claim.display ? { display: outcome.claim.display } : {}),
-    ...(outcome.toolCallId ? { toolCallId: outcome.toolCallId } : {}),
-  };
-}
 
 /** The host's own record of a session (table `sessions`). */
 export interface HostSessionRecord {
@@ -375,9 +370,11 @@ interface Live {
   ) => Promise<HostPolicySampleResult>;
   registry: AdapterRegistry | null;
   adapters: AdapterSession | null;
-  claims: Map<string, ClaimedInteraction>;
+  claims: Map<string, DialogClaim>;
   /** Pi request id -> interaction id. */
   byPiRequest: Map<string, string>;
+  closedRequests: Map<string, UiResolved["by"]>;
+  attempts: Map<string, { fingerprint: string; attemptId: string }>;
   chain: Promise<void>;
   queuedWork: number;
   connectorUpdate: ConnectorUpdate;
@@ -521,72 +518,6 @@ function mergeOutcomes(
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
-}
-
-/** Human-readable summary of an answer. */
-export function summarizeResponse(resp: InteractionResponse, presentation?: UINode): string {
-  switch (resp.kind) {
-    case "form": {
-      const parts = Object.values(resp.values).map((v) =>
-        typeof v === "string" ? v : Array.isArray(v) ? v.join(", ") : v.other,
-      );
-      const text = parts.filter((p) => p !== "").join("; ");
-      return text ? `Answered: ${text}`.slice(0, 500) : "Answered";
-    }
-    case "confirm":
-      return resp.confirmed ? "Confirmed" : "Declined";
-    case "action": {
-      const label = presentation ? findActionLabel(presentation, resp.actionId) : undefined;
-      return label ?? resp.actionId;
-    }
-    case "cancel":
-      return "Canceled";
-  }
-}
-
-function findActionLabel(node: UINode, actionId: string): string | undefined {
-  if (node.t === "actions") return node.actions.find((a) => a.id === actionId)?.label;
-  if (node.t === "section") {
-    for (const c of node.children) {
-      const l = findActionLabel(c, actionId);
-      if (l) return l;
-    }
-  }
-  if (node.t === "tabs") {
-    for (const tab of node.tabs) {
-      for (const c of tab.children) {
-        const l = findActionLabel(c, actionId);
-        if (l) return l;
-      }
-    }
-  }
-  return undefined;
-}
-
-function toSdkRequest(req: PiDialogRequest): SdkUiRequest {
-  const { type: _t, ...rest } = req;
-  return rest as SdkUiRequest;
-}
-
-const UNSUPPORTED_ACTIONS = [
-  { id: "abort", label: "Stop the run", tone: "danger" as const },
-  { id: "message", label: "Send a message to Pi", tone: "primary" as const },
-];
-
-/** Presentation of an unsupported terminal-only `ctx.ui.custom()` call. */
-export function unsupportedPresentation(): UINode {
-  return ui.section(UNSUPPORTED_TITLE, [
-    ui.text(UNSUPPORTED_TEXT),
-    ui.actions(UNSUPPORTED_ACTIONS),
-  ]);
-}
-
-/** Presentation of a dialog that can only be answered in a terminal session's terminal. */
-export function terminalPromptPresentation(): UINode {
-  return ui.section(TERMINAL_PROMPT_TITLE, [
-    ui.text(TERMINAL_PROMPT_TEXT),
-    ui.actions(UNSUPPORTED_ACTIONS),
-  ]);
 }
 
 /**
@@ -989,6 +920,8 @@ export class SessionSupervisor {
       adapters: null,
       claims: new Map(),
       byPiRequest: new Map(),
+      closedRequests: new Map(),
+      attempts: new Map(),
       chain: Promise.resolve(),
       queuedWork: 0,
       connectorUpdate: new ConnectorUpdate({
@@ -2892,143 +2825,40 @@ export class SessionSupervisor {
 
   // ---- interactions ----
 
-  /**
-   * Answer an interaction. The check of id + revision + pending state is atomic with marking
-   * it answered (callers serialize per session); a stale or second answer returns
-   * `already_answered` with the current interaction and nothing reaches Pi.
-   */
-  async answer(
+  private readonly dialogs = new Dialogs<Live>({
+    live: (sessionId) => this.live.get(sessionId),
+    readOnly: (sessionId) =>
+      (this.live.get(sessionId)?.rec ?? this.requireRecord(sessionId)).readOnly,
+    interaction: (id) => this.interaction(id),
+    pending: (sessionId) => this.pendingInteractions(sessionId),
+    openUnsupported: (sessionId) =>
+      this.db.allJson<Interaction>(
+        "SELECT json FROM interactions WHERE session_id = ? AND state = 'unsupported' AND json_extract(json, '$.resolution') IS NULL ORDER BY rowid",
+        [sessionId],
+      ),
+    insert: (l, i) => this.db.tx(() => this.insertInteraction(l, i)),
+    update: (current, patch) => this.updateInteraction(current, patch),
+    diagnostic: (sessionId, message) => this.diagnostic(sessionId, null, "warning", message),
+  });
+
+  /** Answer an interaction (see `Dialogs.answer`). */
+  answer(
     sessionId: string,
     interactionId: string,
     revision: number,
     response: InteractionResponse,
     deviceId: string,
   ): Promise<AnswerResult> {
-    // One answer at a time per interaction, even for callers that do not serialize.
-    const before = this.answering.get(interactionId) ?? Promise.resolve();
-    const run = before
-      .catch(() => {})
-      .then(() => this.answerNow(sessionId, interactionId, revision, response, deviceId));
-    this.answering.set(interactionId, run);
-    try {
-      return await run;
-    } finally {
-      if (this.answering.get(interactionId) === run) this.answering.delete(interactionId);
-    }
+    return this.dialogs.answer(sessionId, interactionId, revision, response, deviceId);
   }
 
-  private readonly answering = new Map<string, Promise<unknown>>();
-
-  private async answerNow(
+  /** The private code of a pending device sign-in; null when there is none to show. */
+  devicePrompt(
     sessionId: string,
     interactionId: string,
     revision: number,
-    response: InteractionResponse,
-    deviceId: string,
-  ): Promise<AnswerResult> {
-    const current = this.interaction(interactionId);
-    if (!current || current.sessionId !== sessionId) {
-      throw new PiFiError("not_found", `Interaction ${interactionId} not found`);
-    }
-    if (current.state === "unsupported") {
-      return this.answerUnsupported(current, revision, response, deviceId);
-    }
-    if (current.state !== "pending" || current.revision !== revision) {
-      return { status: "already_answered", interaction: current };
-    }
-    const l = this.live.get(sessionId);
-    const claimed = l?.claims.get(interactionId);
-    const piRequestId =
-      current.source.kind === "extension_ui" ? current.source.piRequestIds.at(-1) : undefined;
-    if (!l?.ms?.isAlive || !claimed || !l.adapters || !piRequestId) {
-      const expired = this.updateInteraction(current, {
-        state: "expired",
-        resolution: { by: "pi", summary: "Pi is no longer waiting for this answer", at: nowIso() },
-      });
-      return { status: "already_answered", interaction: expired };
-    }
-
-    const out = await l.adapters.respond(claimed, response).catch((err: unknown) => {
-      if (err instanceof Error && err.name === "InteractionResponseError") {
-        throw new PiFiError("invalid_request", err.message);
-      }
-      throw err;
-    });
-    // Re-check after the async mapping: Pi may have closed the dialog meanwhile.
-    const latest = this.interaction(interactionId);
-    if (latest?.state !== "pending" || latest.revision !== revision) {
-      return { status: "already_answered", interaction: latest ?? current };
-    }
-    if (out.kind === "reclaim") {
-      l.claims.set(interactionId, {
-        kind: "claim",
-        claim: out.claim,
-        adapterId: null,
-        request: out.request,
-      });
-      const reshown = this.updateInteraction(latest, {
-        adapterId: null,
-        title: out.claim.title,
-        presentation: out.claim.presentation,
-      });
-      throw new PiFiError(
-        "conflict",
-        "The adapter for this question failed; it is shown again as a generic form",
-        { interaction: reshown, reason: out.reason },
-      );
-    }
-    let resolved: Interaction;
-    try {
-      resolved = this.updateInteraction(latest, {
-        state: response.kind === "cancel" ? "canceled" : "resolved",
-        resolution: {
-          by: deviceId,
-          summary: summarizeResponse(response, latest.presentation),
-          at: nowIso(),
-        },
-      });
-    } catch (err) {
-      if (err instanceof PiFiError && err.code === "already_answered") {
-        return {
-          status: "already_answered",
-          interaction: this.interaction(interactionId) ?? latest,
-        };
-      }
-      throw err;
-    }
-    l.claims.delete(interactionId);
-    if (!l.ms?.isAlive) return { status: "answered", interaction: resolved };
-    await l.ms.respondUi(piRequestId, out.response);
-    return { status: "answered", interaction: resolved };
-  }
-
-  private async answerUnsupported(
-    current: Interaction,
-    revision: number,
-    response: InteractionResponse,
-    deviceId: string,
-  ): Promise<AnswerResult> {
-    if (current.revision !== revision || current.resolution) {
-      return { status: "already_answered", interaction: current };
-    }
-    if (response.kind !== "action" || !["abort", "message"].includes(response.actionId)) {
-      throw new PiFiError(
-        "invalid_request",
-        "This interaction only offers: Stop the run, Send a message to Pi",
-      );
-    }
-    const resolved = this.updateInteraction(current, {
-      resolution: {
-        by: deviceId,
-        summary: summarizeResponse(response, current.presentation),
-        at: nowIso(),
-      },
-    });
-    if (response.actionId === "abort") {
-      const ms = this.live.get(current.sessionId)?.ms;
-      if (ms?.isAlive) await ms.abort(true);
-    }
-    return { status: "answered", interaction: resolved };
+  ): Promise<DevicePrompt | null> {
+    return this.dialogs.devicePrompt(sessionId, interactionId, revision);
   }
 
   // ---- internals: wiring ----
@@ -3403,14 +3233,15 @@ export class SessionSupervisor {
     });
     ms.on("ui_request", (req) => this.enqueue(l, () => this.onUiRequest(l, req)));
     ms.on("ui_resolved", (r) => {
-      this.enqueue(l, () => this.onUiResolved(l, r));
+      l.closedRequests.set(r.id, r.by);
+      this.enqueue(l, () => this.dialogs.onUiResolved(l, r));
       this.opts.onDeliveryWake?.(rec.id);
     });
     ms.on("bridge", (b) => {
       // Readiness must update outside maintenance's serialized event lane.
       if (b.type === "ui_prompt_start") l.nativeDialogOpen = true;
       else if (b.type === "ui_prompt_end") l.nativeDialogOpen = false;
-      this.enqueue(l, () => this.onBridge(l, b));
+      this.enqueue(l, () => this.dialogs.onBridge(l, b));
     });
     ms.on("pi_event", (ev) => this.enqueue(l, () => this.onPiEvent(l, ev)));
     ms.on("exit", () => {
@@ -3508,7 +3339,7 @@ export class SessionSupervisor {
     l.adapters?.close();
     l.registry?.closeSession(l.rec.id);
     this.opts.catalog.releaseSession(l.rec.id);
-    l.claims.clear();
+    clearDialogs(l);
     l.genericPanels.clear();
     l.ms = null;
   }
@@ -3680,7 +3511,7 @@ export class SessionSupervisor {
           partialResult: pr,
           details,
         });
-        await this.refreshGenericClaims(l);
+        await this.dialogs.refreshGenericClaims(l);
         return;
       }
       case "tool_execution_end": {
@@ -3833,192 +3664,7 @@ export class SessionSupervisor {
         this.hostItem(l, "system", { text: req.text, suggestion: true });
         return;
       default:
-        return this.onDialog(l, req);
-    }
-  }
-
-  /** RPC can flush a semantic tool update after the dialog it describes. Upgrade only an
-   * unanswered generic presentation; never replay an answer or replace a plugin-owned claim. */
-  private async refreshGenericClaims(l: Live): Promise<void> {
-    const adapters = l.adapters;
-    if (!adapters) return;
-    for (const current of this.pendingInteractions(l.rec.id)) {
-      const previous = l.claims.get(current.id);
-      if (!previous || previous.adapterId !== null || this.answering.has(current.id)) continue;
-      const outcome = await adapters.onUiRequest(previous.request, { consumeQueuedAnswers: false });
-      const latest = this.interaction(current.id);
-      if (
-        l.adapters !== adapters ||
-        outcome.kind !== "claim" ||
-        outcome.adapterId === null ||
-        latest?.state !== "pending" ||
-        latest.revision !== current.revision ||
-        this.answering.has(current.id)
-      )
-        continue;
-      l.claims.set(current.id, outcome);
-      this.updateInteraction(latest, {
-        adapterId: outcome.adapterId,
-        ...claimFacts(outcome),
-        title: outcome.claim.title,
-        presentation: outcome.claim.presentation,
-      });
-    }
-  }
-
-  private async onDialog(l: Live, req: PiDialogRequest): Promise<void> {
-    const rec = l.rec;
-    const sdkReq = toSdkRequest(req);
-    const at = nowIso();
-    const outcome = l.adapters
-      ? await l.adapters.onUiRequest(sdkReq)
-      : ({
-          kind: "claim",
-          claim: genericClaim(sdkReq),
-          adapterId: null,
-          request: sdkReq,
-        } as ClaimedInteraction);
-    if (outcome.kind === "queued") {
-      const interaction: Interaction = {
-        id: newId("int"),
-        sessionId: rec.id,
-        revision: 1,
-        source: { kind: "extension_ui", method: req.method, piRequestIds: [req.id] },
-        adapterId: outcome.adapterId,
-        title: req.title.split("\n")[0] ?? req.title,
-        presentation: ui.text(QUEUED_ANSWER_SUMMARY, "muted"),
-        state: "resolved",
-        resolution: { by: "host", summary: QUEUED_ANSWER_SUMMARY, at },
-        createdAt: at,
-      };
-      this.db.tx(() => this.insertInteraction(l, interaction));
-      if (l.ms?.isAlive) await l.ms.respondUi(req.id, outcome.response);
-      return;
-    }
-    const interaction: Interaction = {
-      id: newId("int"),
-      sessionId: rec.id,
-      revision: 1,
-      source: { kind: "extension_ui", method: req.method, piRequestIds: [req.id] },
-      adapterId: outcome.adapterId,
-      ...claimFacts(outcome),
-      title: outcome.claim.title,
-      presentation: outcome.claim.presentation,
-      state: "pending",
-      resolution: null,
-      createdAt: at,
-    };
-    l.claims.set(interaction.id, outcome);
-    l.byPiRequest.set(req.id, interaction.id);
-    // Pi may already have closed it (fast timeout) while adapters were consulted.
-    const stillPending = l.ms?.pendingUi.some((p) => p.id === req.id) ?? false;
-    if (!stillPending) {
-      interaction.state = "expired";
-      interaction.resolution = { by: "pi", summary: PI_CLOSED_SUMMARY, at };
-      l.claims.delete(interaction.id);
-    }
-    this.db.tx(() => this.insertInteraction(l, interaction));
-  }
-
-  private onUiResolved(l: Live, r: UiResolved): void {
-    if (r.by === "host") return;
-    const interactionId = l.byPiRequest.get(r.id);
-    if (!interactionId) return;
-    const current = this.interaction(interactionId);
-    if (current?.state !== "pending") return;
-    l.claims.delete(interactionId);
-    if (r.by === "terminal") {
-      this.updateInteraction(current, {
-        state: "resolved",
-        resolution: { by: "terminal", summary: TERMINAL_ANSWERED, at: nowIso() },
-      });
-      return;
-    }
-    this.updateInteraction(current, {
-      state: "expired",
-      resolution: {
-        by: "pi",
-        summary: r.by === "pi" ? PI_CLOSED_SUMMARY : PI_EXITED_SUMMARY,
-        at: nowIso(),
-      },
-    });
-  }
-
-  private onBridge(l: Live, b: BridgeEvent): void {
-    if (l.ms?.transport === "terminal") {
-      this.onTerminalPrompt(l, b);
-      return;
-    }
-    if (b.type !== "ui_prompt_start" || b.kind !== "custom") return;
-    const at = nowIso();
-    const interaction: Interaction = {
-      id: newId("int"),
-      sessionId: l.rec.id,
-      revision: 1,
-      source: { kind: "unsupported_custom", title: b.title ?? null },
-      adapterId: null,
-      title: UNSUPPORTED_TITLE,
-      presentation: unsupportedPresentation(),
-      state: "unsupported",
-      resolution: null,
-      createdAt: at,
-    };
-    this.db.tx(() => this.insertInteraction(l, interaction));
-  }
-
-  /** Unanswered "Waiting in the terminal" items, which outlive a host-agent restart in the database. */
-  private openTerminalPrompts(sessionId: string): Interaction[] {
-    return this.db
-      .allJson<Interaction>(
-        "SELECT json FROM interactions WHERE session_id = ? AND state = 'unsupported' AND json_extract(json, '$.resolution') IS NULL ORDER BY rowid",
-        [sessionId],
-      )
-      .filter((i) => i.source.kind === "unsupported_custom" && i.title === TERMINAL_PROMPT_TITLE);
-  }
-
-  /**
-   * Terminal sessions: a `custom()` interface (or any dialog, when remote answers are unavailable)
-   * can only be answered in the terminal. Show that, and mark it answered when the prompt ends.
-   * The open item's id is kept in memory, but a restarted host agent reattaches with none, so the
-   * database is consulted too: a prompt that started before the restart and ends after it must
-   * still be marked answered, and must not be shown twice.
-   */
-  private onTerminalPrompt(l: Live, b: BridgeEvent): void {
-    if (b.type === "ui_prompt_start") {
-      if (b.kind === "custom" && b.remoteBacked) return;
-      if (b.kind !== "custom" && l.ms?.remoteDialogs) return;
-      if (l.terminalPrompt) return;
-      const existing = this.openTerminalPrompts(l.rec.id)[0];
-      if (existing) {
-        l.terminalPrompt = existing.id;
-        return;
-      }
-      const interaction: Interaction = {
-        id: newId("int"),
-        sessionId: l.rec.id,
-        revision: 1,
-        source: { kind: "unsupported_custom", title: b.title ?? null },
-        adapterId: null,
-        title: TERMINAL_PROMPT_TITLE,
-        presentation: terminalPromptPresentation(),
-        state: "unsupported",
-        resolution: null,
-        createdAt: nowIso(),
-      };
-      l.terminalPrompt = interaction.id;
-      this.db.tx(() => this.insertInteraction(l, interaction));
-      return;
-    }
-    if (b.type === "ui_prompt_end") {
-      const tracked = l.terminalPrompt ? this.interaction(l.terminalPrompt) : undefined;
-      l.terminalPrompt = null;
-      const open = tracked ? [tracked] : this.openTerminalPrompts(l.rec.id);
-      for (const current of open) {
-        if (current.resolution !== null) continue;
-        this.updateInteraction(current, {
-          resolution: { by: "terminal", summary: TERMINAL_ANSWERED, at: nowIso() },
-        });
-      }
+        return this.dialogs.onDialog(l, req);
     }
   }
 
@@ -4399,19 +4045,24 @@ export class SessionSupervisor {
    * dialogs: nothing can answer them once Pi has exited.
    */
   private expirePending(sessionId: string, summary: string, piGone = false): void {
-    const open = piGone
-      ? this.db
-          .allJson<Interaction>(
-            "SELECT json FROM interactions WHERE session_id = ? AND state IN ('pending', 'unsupported') ORDER BY rowid",
-            [sessionId],
-          )
-          .filter((i) => i.state === "pending" || i.resolution === null)
-      : this.pendingInteractions(sessionId);
+    const open = this.db
+      .allJson<Interaction>(
+        "SELECT json FROM interactions WHERE session_id = ? AND state IN ('pending', 'unsupported') ORDER BY rowid",
+        [sessionId],
+      )
+      // A dialog PiFi could not read is tied to its request, like any question: it comes back.
+      .filter(
+        (i) =>
+          i.state === "pending" ||
+          (i.resolution === null && (piGone || i.source.kind === "extension_ui")),
+      );
+    const l = this.live.get(sessionId);
     for (const i of open) {
       this.updateInteraction(i, {
         state: "expired",
         resolution: { by: "host", summary, at: nowIso() },
       });
+      if (l) forgetDialog(l, i.id);
     }
   }
 

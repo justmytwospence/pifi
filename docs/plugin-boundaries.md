@@ -10,6 +10,8 @@ PiFi should follow an evolving Pi setup without duplicating its workflows or pro
 | Replaceable workflows within a Pi session | Pi and its plugins |
 | Portable presentation of plugin semantics | Optional, plugin-owned adapters alongside the plugin |
 
+A blocking decision belongs to the producer. Use the standard Pi dialogs first, then a typed `present` declaration for custom interactions. PiFi validates the shape and the answering controller; neither a display label nor an adapter authorizes an action. A current suite workflow must have a phone and web path. A third-party terminal-only component remains local.
+
 ## Examples
 
 - Planning and Pi todo items belong to their plugins; a PiFi board task is a separate core lifecycle object, not a mirror of every todo.

@@ -84,6 +84,8 @@ export const CLIENT_CAPABILITIES = [
   "adapter.trackers.v1",
   /** The client draws `composer.suggestion` contributions in the composer. */
   "composer.suggestions.v1",
+  /** The client can send a suggestion's `accept` and `submit` signals to Pi's terminal. */
+  "composer.suggestions.v2",
   /** The client coordinates footer roles (`activity | control | metric`), quick actions, and per-row actions. */
   "composer.footer.v1",
   /** The client reads log nodes, action effects, composer actions and tracker.detail. */

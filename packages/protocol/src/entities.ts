@@ -880,6 +880,11 @@ export const Interaction = z.object({
   display: InteractionDisplay.optional(),
   /** The tool call that opened the dialog, when the host knows it. */
   toolCallId: z.string().optional(),
+  /**
+   * A device sign-in is pending (`devicePrompt.v1`): its private code is read on demand
+   * (`DevicePrompt`) and is never part of the interaction.
+   */
+  devicePrompt: z.literal(true).optional(),
   title: z.string(),
   presentation: UINodeSchema,
   state: InteractionState,

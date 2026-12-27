@@ -82,7 +82,17 @@ export type PiUiRequest =
   | { type: "extension_ui_request"; id: string; method: "set_editor_text"; text: string };
 
 /** Dialog requests only (they block until answered). */
-export type PiDialogRequest = Extract<PiUiRequest, { method: PiDialogMethod }>;
+export type PiDialogRequest = Extract<PiUiRequest, { method: PiDialogMethod }> & {
+  /** Terminal transport: the connector acknowledges answers (`ManagedSession.answerTerminal`). */
+  ack?: 1;
+  /** The extension runtime that asked (with `ack`). */
+  runtimeId?: string;
+  /**
+   * A typed dialog's unvalidated declaration. The request is then only an internal carrier: never
+   * show it as an editor.
+   */
+  portable?: unknown;
+};
 
 export function isDialogRequest(req: PiUiRequest): req is PiDialogRequest {
   return (

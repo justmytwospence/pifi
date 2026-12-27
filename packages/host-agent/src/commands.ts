@@ -91,6 +91,7 @@ export const READ_ONLY_COMMANDS: ReadonlySet<HostCommandType> = new Set<HostComm
   "session.adapters",
   "session.messageStatus",
   "session.classifyPolicySample",
+  "session.devicePrompt",
   "session.importable",
   "session.readNative",
   "host.activity",
@@ -130,6 +131,7 @@ const RERUNNABLE = new Set<HostCommand["type"]>([
   "session.deliverMessage",
   "session.messageStatus",
   "session.classifyPolicySample",
+  "session.devicePrompt",
   "dispatch.start",
   "dispatch.reconcile",
   "checks.run",
@@ -165,8 +167,10 @@ const RERUNNABLE = new Set<HostCommand["type"]>([
   "projectSettings.read",
 ]);
 
-/** Reads whose receipts are large or ephemeral, answered again when asked again. */
+/** Reads whose receipts are large, private or ephemeral, answered again when asked again. */
 const UNSTORED_RECEIPTS = new Set<HostCommandType>([
+  // A device sign-in code never reaches the host database.
+  "session.devicePrompt",
   "host.activity",
   "host.resources",
   "workspace.search",
@@ -557,6 +561,8 @@ export class CommandRouter {
         return sup.sleep(c.sessionId);
       case "session.answer":
         return sup.answer(c.sessionId, c.interactionId, c.revision, c.response, c.deviceId);
+      case "session.devicePrompt":
+        return sup.devicePrompt(c.sessionId, c.interactionId, c.revision);
       case "session.adapterAction":
         return sup.adapterAction(c.sessionId, c.adapterId, c.actionId, c.payload, c.generation);
       case "session.adapterLog":

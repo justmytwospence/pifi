@@ -40,6 +40,8 @@ import { GitHubIssueUrl, githubIssueFromUrl } from "./github.js";
 import { GitHubSourceInput, GitHubSourcePatch } from "./issues.js";
 import { InteractionResponseSchema, UINodeSchema } from "./ui.js";
 
+declare const URL: { new (input: string): { username: string; password: string } };
+
 /** REST request bodies. Responses return entities from `entities.ts` unless noted. */
 
 export const EnrollRequest = z.object({
@@ -248,6 +250,27 @@ export const McpSignIn = z.object({
   message: z.string().max(500).nullable(),
 });
 export type McpSignIn = z.infer<typeof McpSignIn>;
+
+/**
+ * The private part of a pending device sign-in (`devicePrompt.v1`): read while its control is on
+ * screen, never stored, cached or logged.
+ */
+export const DevicePrompt = z.strictObject({
+  verificationUri: z
+    .url({ protocol: /^https$/ })
+    .max(2048)
+    .refine((s) => {
+      try {
+        const u = new URL(s);
+        return !u.username && !u.password;
+      } catch {
+        return false;
+      }
+    }, "must not carry credentials"),
+  userCode: z.string().min(1).max(128),
+  expiresAt: z.iso.datetime({ offset: true }),
+});
+export type DevicePrompt = z.infer<typeof DevicePrompt>;
 
 const ProviderId = z.string().regex(/^[A-Za-z0-9._-]{1,64}$/);
 const ProviderFlowId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);

@@ -10,6 +10,7 @@ import {
   type AgentResultFrame,
   CHECKOUT_PROVISION_FEATURE,
   CoordinatorToHost,
+  DEVICE_PROMPT_FEATURE,
   FILE_INDEX_FEATURE,
   GIT_CONFLICTS_FEATURE,
   GIT_GRAPH_FEATURE,
@@ -49,12 +50,14 @@ import {
   SESSION_SLEEP_FEATURE,
   SESSION_SPAWN_FEATURE,
   type StreamDelta,
+  SUGGESTION_HANDOFF_FEATURE,
   type TermCoordinatorMsg,
   type TermServerToViewer,
   WORKSPACE_LANDED_FEATURE,
   WORKSPACE_NEW_BRANCH_FEATURE,
   WORKSPACE_PUSH_FEATURE,
   WORKSPACE_REBASE_FEATURE,
+  withoutHandoff,
   withoutQuota,
 } from "@pifi/protocol";
 import WebSocket from "ws";
@@ -78,6 +81,7 @@ export const HOST_FEATURES: readonly string[] = [
   QUEUE_CLEAR_FEATURE,
   MCP_FEATURE,
   MCP_SIGN_IN_FEATURE,
+  DEVICE_PROMPT_FEATURE,
   PROVIDER_SIGN_IN_FEATURE,
   OVERSEER_FEATURE,
   GIT_LOG_FEATURE,
@@ -502,6 +506,7 @@ export class CoordinatorLink {
               allowsPrivateCommand(this.opts.coordinatorUrl)) ||
             f === PI_KEYMAP_FEATURE ||
             f === QUOTA_WINDOWS_FEATURE ||
+            f === SUGGESTION_HANDOFF_FEATURE ||
             (f === SESSION_FEED_FEATURE && allowsPrivateCommand(this.opts.coordinatorUrl)) ||
             f === LEDGER_FEATURE ||
             f === LEDGER_WORK_FEATURE ||
@@ -647,6 +652,12 @@ export class CoordinatorLink {
         this.opts.onCommand(commandId, command, (receipt) => {
           if (this.ws === socket) this.sendReceipt(receipt);
         });
+      } else if (type === "session.devicePrompt") {
+        // It carries a sign-in code: only the socket that asked gets it.
+        const socket = this.ws;
+        this.opts.onCommand(commandId, command, (receipt) => {
+          if (this.ws === socket) this.sendReceipt(receipt);
+        });
       } else {
         this.opts.onCommand(commandId, command);
       }
@@ -769,6 +780,8 @@ export class CoordinatorLink {
       // Also for rows queued before this coordinator was known: it would refuse the whole panel.
       if (event.type === "panel.updated" && !this.features.has(QUOTA_WINDOWS_FEATURE))
         event = { ...event, data: withoutQuota(event.data as Panel) };
+      if (event.type === "panel.updated" && !this.features.has(SUGGESTION_HANDOFF_FEATURE))
+        event = { ...event, data: withoutHandoff(event.data as Panel) };
       if (
         ledgerFacts?.success &&
         event.type === "ledger.facts" &&

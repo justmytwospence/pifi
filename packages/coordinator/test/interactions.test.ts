@@ -179,6 +179,7 @@ describe("interaction answers", () => {
     });
     const att = t.c.store.attention.list("resolved_at IS NULL");
     expect(att.map((a) => a.reason)).toEqual(["unsupported_interaction"]);
+    expect(att[0]!.deepLink).toBe("/code/ses_u?interaction=int_u");
     const ack = await t.admin("POST", `/api/attention/${att[0]!.id}/acknowledge`);
     expect(ack.body.acknowledgedAt).not.toBeNull();
     const list = await t.admin("GET", "/api/attention");

@@ -6,6 +6,7 @@ import {
   CompactRequest,
   CompleteRequest,
   CreateSessionRequest,
+  DevicePrompt,
   HostBranchResult,
   HostNavigateResult,
   ImportableSession,
@@ -37,7 +38,7 @@ import {
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { CoordinatorContext } from "../context.js";
-import { parse } from "../http.js";
+import { parse, requirePerson } from "../http.js";
 import { requireService } from "../services.js";
 import {
   archiveSession,
@@ -119,6 +120,7 @@ const AbortRequest = z.object({ clearQueue: z.boolean().default(false) });
 const ImportableQuery = z.object({ hostId: z.string() });
 const McpSignInQuery = z.object({ server: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/) });
 const McpFlowParams = z.object({ flowId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/) });
+const DevicePromptQuery = z.object({ revision: z.coerce.number().int().min(1) });
 
 function normalizeImportable(raw: unknown): ImportableSession[] {
   const list = Array.isArray(raw) ? raw : ((raw as { sessions?: unknown })?.sessions ?? []);
@@ -454,6 +456,53 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: CoordinatorCont
     const q = parse(McpSignInQuery, req.query, "query");
     const { flowId } = parse(McpFlowParams, req.params, "params");
     return mcpSignIn(req, "cancel", q.server, { flowId });
+  });
+
+  /**
+   * The private code of a pending device sign-in, read from the host each time and kept nowhere:
+   * not stored, cached, logged or pushed. Null while the plugin has none to show.
+   */
+  app.get("/api/sessions/:id/interactions/:interactionId/device-prompt", async (req, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    requirePerson(req, "Sign in");
+    const { interactionId } = req.params as { interactionId: string };
+    const { revision } = parse(DevicePromptQuery, req.query, "query");
+    // Checked before the read and again after it: the dialog may be settled meanwhile.
+    const check = () => {
+      const s = get(idOf(req));
+      const interaction = ctx.store.interactions.get(interactionId);
+      if (!interaction || interaction.sessionId !== s.id) {
+        throw new PiFiError("not_found", "Sign-in request not found");
+      }
+      requireWritableSession(s);
+      if (
+        interaction.revision !== revision ||
+        interaction.state !== "pending" ||
+        !interaction.devicePrompt
+      ) {
+        throw new PiFiError("conflict", "This sign-in request is no longer waiting");
+      }
+      requireConnected(ctx, s.hostId);
+      if (!ctx.hostHub.supportsDevicePrompt(s.hostId)) {
+        throw new PiFiError(
+          "unsupported_capability",
+          "Update PiFi on this host to sign in from here",
+        );
+      }
+      return s;
+    };
+    const s = check();
+    const raw = await ctx.hostHub.request(
+      s.hostId,
+      { type: "session.devicePrompt", sessionId: s.id, interactionId, revision },
+      { timeoutMs: 10_000 },
+    );
+    check();
+    const prompt = DevicePrompt.nullable().safeParse(raw);
+    // Not the parse error: it would quote the code.
+    if (!prompt.success) throw new PiFiError("internal", "Invalid sign-in details from the host");
+    const live = prompt.data && Date.parse(prompt.data.expiresAt) > ctx.store.now().getTime();
+    return reply.send(live ? prompt.data : null);
   });
 
   app.post("/api/sessions/:id/branch", async (req, reply) => {

@@ -171,6 +171,31 @@ describe("adapter contract v2", () => {
     });
   });
 
+  it("publishes a suggestion's terminal signal and refuses any other input", async () => {
+    const publish = async (suggestion: { accept?: string; submit?: string }) => {
+      const { session, effects } = open({
+        onToolStart(_e, ctx) {
+          expect(ctx.features).toContain("composer.suggestions.v2");
+          ctx.setContribution("s", {
+            placement: "composer.suggestion",
+            title: "Suggested command",
+            mobileFallback: "!i make",
+            node: { t: "code", text: "!i make" },
+            suggestion: { text: "!i make", kind: "command", ...suggestion },
+          });
+        },
+      });
+      await session.onToolStart({ toolCallId: "c1", name: "x", args: {} });
+      return effects.flatMap((e) => (e.type === "panel" ? [e.contribution?.suggestion] : []));
+    };
+    const signal = "\x1b[>7733;42~";
+    expect(await publish({ accept: signal })).toMatchObject([{ accept: signal }]);
+    expect(await publish({ submit: signal })).toMatchObject([{ submit: signal }]);
+    expect(await publish({ accept: "\t" })).toEqual([]);
+    expect(await publish({ submit: `${signal}\r` })).toEqual([]);
+    expect(await publish({ accept: signal, submit: signal })).toEqual([]);
+  });
+
   it("dispatches slash commands via ctx.runCommand only inside onAction", async () => {
     const { session, effects } = open({
       onToolStart(_e, ctx) {

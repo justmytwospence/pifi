@@ -4,6 +4,36 @@ Pi extensions talk to their user through `ctx.ui` dialogs, status entries, widge
 
 Adapters run in the host agent (`@pifi/adapter-sdk`). They are trusted, installed code and are not sandboxed. Only their optional web renderer runs in an isolated frame. They translate plugin semantics, not arbitrary custom TUIs or plugin workflows; see the [ownership contract](plugin-boundaries.md).
 
+## Portable dialogs
+
+Use a regular Pi select, confirm, input or editor when it describes the decision. When an extension draws its own interface, ask the live connector for a typed counterpart instead of parsing rendered labels. The provider is optional. An adapter is not required for the decision.
+
+```js
+const request = { version: 1 };
+pi.events.emit("pifi.remote-ui.v1", request);
+const present = request.ui?.present;
+if (present) {
+  const answer = await present({
+    version: 1, title: "Keep the draft?", kind: "question", display: "dock",
+    presentation: {
+      t: "confirm", message: "Keep these notes for later?",
+      confirmLabel: "Keep", cancelLabel: "Discard",
+    },
+  }, { signal });
+  // A cancel is not an affirmative answer. Apply the outcome in the plugin.
+}
+```
+
+In a terminal extension, register the remote side before starting the custom component and use separate abort signals. The first completed decision aborts the other surface. No provider means use the old dialogs or the local component; a timeout after submission is **not** permission to reopen the workflow. The host checks each answer against the current declaration, and the connector acknowledges taking it. An accepted answer does not mean a subsequent operation succeeded.
+
+The [schema](../packages/protocol/src/portable-dialog.ts) accepts one form, confirm or action group surrounded by inert context. Use stable option values, earlier visible fields for conditions, and no action effects, code execution or log paths. Limits: 160 title characters, 256 KiB per payload and the standard node/depth limits. Never put a token, device code or secret-bearing URL in this data. A device flow marks only its waiting state and supplies a private callback; the live controller fetches the short-lived code on demand.
+
+Use command views for an explicit inspection, contributions for changing state and generation-checked actions for commands. An action must call the existing owner, not send a model prompt. No optional extension grants permissions.
+
+### Interactive command suggestions
+
+A terminal plugin can use `composer.suggestions.v2` to add a single-use acceptance signal to a command offer, then a separate submission signal bound to the unchanged draft. The client shows the full text and sends the signal only on an explicit tap in the foreground terminal. It never writes the command into a prompt or uses a guessed keyboard shortcut. The producer must reject stale signals. Clients without this negotiated capability can still copy an offer; they never see an armed Submit control.
+
 ## Manifest
 
 Every adapter is a directory with a `pifi-adapter.json`:
@@ -497,16 +527,9 @@ The parent validates every frame message with `parseFrameMessage` (`@pifi/protoc
 
 ## Adapters for the pi-plugins suite
 
-These ship in [pi-plugins](https://github.com/justmytwospence/pi-plugins) (`packages/<pkg>/src/pifi/`), not in PiFi:
+Adapters ship with [pi-plugins](https://github.com/justmytwospence/pi-plugins), not PiFi. The suite root `pifi.adapter` declaration and each enabled package’s manifest are the inventory for that installed revision. Settings → Adapters shows the host’s actual discovery result. A version in an old compatibility report is not proof of a currently loaded adapter.
 
-| Adapter | Target | Behavior |
-|---|---|---|
-| `ask-user-question` | `@justmytwospence/pi-ask-user-question` (tested 0.1.7) | Claims the first question dialog and shows every question in one form; answers Pi's one-dialog-at-a-time sequence from it (a claim with a `{sequence}` response, see above). |
-| `tool-gate` | `@justmytwospence/pi-tool-gate` | Approval card: facts, note, one action per option. Recent tool-gate versions mirror terminal approvals via the remote UI service; follow-up message and rule-edit dialogs stay generic. Without the adapter, generic dialogs remain available; older plugin versions retain their legacy terminal-only behavior. |
-| `plan-mode` | `@justmytwospence/pi-plan-mode` (tested 0.1.7) | Claims the "Implement this plan?" dialog and shows the plan (from `exit_plan_mode` updates) with one action per option; plan tool card and `plan` panel; `workflow-mode`, `plan`, `plan-exec` statuses to `plan-status`. |
-| `subagents` | `@justmytwospence/pi-subagents` | `subagents:run` entries and `subagent` results to subagent links (view only). |
-| `todo` | `@justmytwospence/pi-todo` | `todo` results (`details.tasks`) to the `todo` panel. |
-| `bg` | `@justmytwospence/pi-bg` | `bg` status and widget to the `bg` panel, with a custom web renderer. |
+Questionnaires, approvals and plans can use portable dialogs directly on a negotiated terminal connection. Older integrations still translate standard dialogs through claims. Progress, background work, todo and subagent views are contributions from their owners; the host never infers permission to act from a label.
 
 ## Worked example: hello
 

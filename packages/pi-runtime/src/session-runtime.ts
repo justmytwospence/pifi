@@ -4,6 +4,8 @@ import { existsSync } from "node:fs";
 import {
   CommandView,
   type ContextUsage,
+  type DevicePrompt,
+  type InteractionResponse,
   type LedgerEvidenceEvent,
   type NativeHandle,
   newId,
@@ -315,6 +317,23 @@ export function piErrorToPiFi(err: PiRpcError): PiFiError {
   });
 }
 
+const ANSWER_TIMEOUT_MS = 5000;
+const SETTLED_DIALOGS = 128;
+const UNCONFIRMED = "Could not confirm delivery. Refresh session.";
+const AnswerReceipt = z.object({
+  status: z.enum(["accepted", "closed", "pending", "unknown"]),
+  by: z.enum(["terminal", "pi", "host"]).optional(),
+});
+const DevicePromptReply = z.object({
+  prompt: z
+    .object({
+      verificationUri: z.url({ protocol: /^https$/ }).max(2048),
+      userCode: z.string().min(1).max(128),
+      expiresAt: z.iso.datetime({ offset: true }),
+    })
+    .nullable(),
+});
+const MessageId = z.uuid();
 const RUNNING_MESSAGE = "Session is running: choose Steer or Queue follow-up";
 const TRACKED_ITEMS = 500;
 const ConfiguredBridge = z
@@ -363,6 +382,8 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
     null;
   private _queue: QueueState = { steering: [], followUp: [] };
   private readonly pending = new Map<string, PiDialogRequest>();
+  /** Acknowledged dialogs already settled, with their runtime: a replay makes no second card. */
+  private readonly settledDialogs = new Map<string, string | undefined>();
   private readonly policyWaiting = new Set<string>();
   /** Pi's latest OSC 7501 root report; undefined while awaiting the holder snapshot. */
   private piStatus: ProgramStatus | null | undefined;
@@ -385,7 +406,7 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
   private resourceBinding: BridgeConfiguration | null = null;
   private reloading = false;
 
-  private current: { blocks: Map<number, Block> } | null = null;
+  private current: { blocks: Map<number, Block>; messageId?: string } | null = null;
   private readonly tools = new Map<string, ToolItem>();
   private readonly items = new Map<string, TranscriptItem>();
   private readonly partialToolOutput = new Map<string, string>();
@@ -1144,10 +1165,113 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
     return { cleared };
   }
 
+  /**
+   * Answer an acknowledged dialog (`PiDialogRequest.ack`, terminal transport): `accepted` when
+   * Pi's extension took this answer, `closed` when something else settled the dialog first. A
+   * lost acknowledgement is looked up once, never sent again. Throws when delivery is unknown
+   * (the dialog stays pending) or Pi refused the answer.
+   */
+  async answerTerminal(
+    id: string,
+    body: PiUiResponseBody | InteractionResponse,
+    attemptId: string,
+  ): Promise<"accepted" | "closed"> {
+    const proc = this.requireAlive();
+    if (this.transport !== "terminal") {
+      throw new PiFiError("invalid_request", "Acknowledged answers need a terminal session");
+    }
+    const req = this.pending.get(id);
+    if (!req && !this.settledDialogs.has(id)) return "closed";
+    if (req && req.ack !== 1) {
+      throw new PiFiError("unsupported_capability", "This Pi extension cannot acknowledge answers");
+    }
+    const runtimeId = req ? req.runtimeId : this.settledDialogs.get(id);
+    if (!runtimeId) throw new PiFiError("conflict", "The dialog's runtime is unknown");
+    const identity = { requestId: id, attemptId, runtimeId };
+    const ask = async (cmd: { type: string; [k: string]: unknown }) =>
+      AnswerReceipt.parse(await proc.request(cmd, ANSWER_TIMEOUT_MS));
+    let receipt: z.infer<typeof AnswerReceipt>;
+    try {
+      // A settled dialog is only looked up: nothing is sent for it again.
+      receipt = req
+        ? await ask({ type: "answer_ui", ...identity, answer: this.wireAnswer(req, body) })
+        : await ask({ type: "answer_status", ...identity });
+    } catch (err) {
+      if (err instanceof PiFiError) throw err;
+      // Pi's own refusal is definite; anything else may have been delivered.
+      if (err instanceof PiRpcError && err.kind === "rejected") throw piErrorToPiFi(err);
+      try {
+        receipt = await ask({ type: "answer_status", ...identity });
+      } catch {
+        throw new PiFiError("timeout", UNCONFIRMED);
+      }
+    }
+    if (!req) {
+      // Settled earlier: only this attempt's own receipt counts as accepted.
+      return receipt.status === "accepted" ? "accepted" : "closed";
+    }
+    if (receipt.status !== "accepted" && receipt.status !== "closed") {
+      throw new PiFiError("timeout", UNCONFIRMED);
+    }
+    this.settleDialog(id, req);
+    if (this.pending.get(id) === req) {
+      if (receipt.status === "accepted") this.resolveDialog(id, req, "host");
+      else this.onUiClosed({ id, by: receipt.by ?? "pi" });
+    }
+    return receipt.status;
+  }
+
+  /** The private code of a pending device sign-in; never stored or logged. */
+  async readDevicePrompt(id: string): Promise<DevicePrompt | null> {
+    const proc = this.requireAlive();
+    const req = this.pending.get(id);
+    if (this.transport !== "terminal" || !req?.portable || !req.runtimeId) return null;
+    const data = await this.call(
+      proc,
+      { type: "read_device_prompt", requestId: id, runtimeId: req.runtimeId },
+      ANSWER_TIMEOUT_MS,
+    );
+    if (this.proc !== proc || this.pending.get(id) !== req) return null;
+    const reply = DevicePromptReply.safeParse(data);
+    // Not the parse error: it would quote the code.
+    if (!reply.success) throw new PiFiError("invalid_request", "Invalid device prompt");
+    return reply.data.prompt;
+  }
+
+  /** The connector's answer shape for a dialog: typed for portable ones, a body otherwise. */
+  private wireAnswer(
+    req: PiDialogRequest,
+    body: PiUiResponseBody | InteractionResponse,
+  ): PiUiResponseBody | InteractionResponse {
+    if (req.portable !== undefined) {
+      if ("kind" in body) return body;
+      if ("cancelled" in body) return { kind: "cancel" };
+    } else {
+      if (!("kind" in body)) return body;
+      if (body.kind === "cancel") return { cancelled: true };
+    }
+    throw new PiFiError("invalid_request", "The answer does not fit this dialog");
+  }
+
+  private settleDialog(id: string, req: PiDialogRequest): void {
+    this.settledDialogs.set(id, req.runtimeId);
+    if (this.settledDialogs.size > SETTLED_DIALOGS)
+      this.settledDialogs.delete(this.settledDialogs.keys().next().value!);
+  }
+
+  private resolveDialog(id: string, request: PiDialogRequest, by: UiResolved["by"]): void {
+    this.pending.delete(id);
+    this.emit("ui_resolved", { id, by, request });
+    this.setRuntime();
+  }
+
   /** Answer a dialog. Resolves once written to Pi with whether it was still pending. */
   async respondUi(id: string, body: PiUiResponseBody): Promise<boolean> {
     const proc = this.requireAlive();
     const req = this.pending.get(id);
+    if (req?.portable !== undefined && !("cancelled" in body)) {
+      throw new PiFiError("invalid_request", "This dialog needs a typed answer");
+    }
     if (req) {
       this.pending.delete(id);
       this.emit("ui_resolved", { id, by: "host", request: req });
@@ -1572,7 +1696,7 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
     proc.on("ui_request", (req: PiUiRequest) => {
       if (isDialogRequest(req)) {
         // Re-sent after a control re-attached: the holder's replay and the extension both send it.
-        if (this.pending.has(req.id)) return;
+        if (this.pending.has(req.id) || this.settledDialogs.has(req.id)) return;
         this.pending.set(req.id, req);
         this.setRuntime();
       }
@@ -1612,12 +1736,11 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
   }
 
   /** Terminal transport: the extension reports how each dialog closed. */
-  private onUiClosed({ id, by }: { id: string; by: "pi" | "terminal" }): void {
+  private onUiClosed({ id, by }: { id: string; by: "pi" | "terminal" | "host" }): void {
     const req = this.pending.get(id);
     if (!req) return;
-    this.pending.delete(id);
-    this.emit("ui_resolved", { id, by, request: req });
-    this.setRuntime();
+    if (req.ack === 1) this.settleDialog(id, req);
+    this.resolveDialog(id, req, by);
   }
 
   private onPromptEnd(msg: BridgeEvent): void {
@@ -1718,7 +1841,11 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
         const tool = this.ensureTool(toolCallId, "tool", {});
         b = { itemId: tool.id, order: tool.order, kind, text: "", toolCallId };
       } else {
-        b = { itemId: this.newItemId(), order: this.order++, kind, text: "" };
+        const id = this.current.messageId;
+        const itemId = id ? `itm_${id}_${index}` : this.newItemId();
+        // A replayed end of the same message keeps the order it had.
+        const order = this.items.get(itemId)?.order ?? this.order++;
+        b = { itemId, order, kind, text: "" };
       }
       this.current.blocks.set(index, b);
     }
@@ -1737,6 +1864,17 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
       this.tools.set(toolCallId, tool);
     }
     return tool;
+  }
+
+  /**
+   * Stream under the connector's message id, also when the first event seen is an update or the
+   * end (a host that attached mid-message). Without one, ids are allocated as before.
+   */
+  private adoptMessage(raw: unknown): void {
+    const parsed = MessageId.safeParse(raw);
+    if (!parsed.success || this.current?.messageId === parsed.data) return;
+    this.current = { blocks: new Map(), messageId: parsed.data };
+    this.lastAssistantBlocks = null;
   }
 
   private stream(block: Block, kind: StreamDelta["kind"], delta: string): void {
@@ -1795,6 +1933,7 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
         if (ev.message?.role === "assistant") {
           this.current = { blocks: new Map() };
           this.lastAssistantBlocks = null;
+          this.adoptMessage(ev.pifiMessageId);
         }
         break;
       case "leaf":
@@ -1848,9 +1987,11 @@ export class ManagedSession extends EventEmitter<ManagedSessionEventMap> {
         break;
       }
       case "message_update":
+        this.adoptMessage(ev.pifiMessageId);
         this.onMessageUpdate(ev.assistantMessageEvent);
         break;
       case "message_end":
+        if (ev.message?.role === "assistant") this.adoptMessage(ev.pifiMessageId);
         this.onMessageEnd(ev.message);
         break;
       case "tool_execution_start": {

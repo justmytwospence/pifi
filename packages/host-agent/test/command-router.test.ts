@@ -83,6 +83,51 @@ describe("CommandRouter lanes", () => {
     );
   });
 
+  it("reads a sign-in code past a held prompt and keeps no receipt of it", async () => {
+    const gate = deferred<void>();
+    const calls: unknown[][] = [];
+    const prompt = {
+      verificationUri: "https://example.com/device",
+      userCode: "WXYZ-1234",
+      expiresAt: "2030-01-01T00:00:00.000Z",
+    };
+    const r = router(
+      {
+        prompt: () => gate.promise,
+        devicePrompt: async (...args: unknown[]) => {
+          calls.push(args);
+          return prompt;
+        },
+      },
+      {},
+    );
+    const held = r.handle("held", {
+      type: "session.prompt",
+      sessionId: "ses_1",
+      text: "go",
+      mode: "prompt",
+      origin: "human",
+      controlRevision: 1,
+    });
+    const command = {
+      type: "session.devicePrompt",
+      sessionId: "ses_1",
+      interactionId: "int_1",
+      revision: 2,
+    };
+    expect(await r.handle("read", command)).toMatchObject({ ok: true, result: prompt });
+    expect(r.storedReceipt("read")).toBeUndefined();
+    // Asked again, it is read again: the answer may have changed.
+    await r.handle("read", command);
+    expect(calls).toEqual([
+      ["ses_1", "int_1", 2],
+      ["ses_1", "int_1", 2],
+    ]);
+    expect(JSON.stringify(r.commandLog)).not.toContain("WXYZ-1234");
+    gate.resolve();
+    await held;
+  });
+
   it("a slow read does not block other reads", async () => {
     const slow = deferred<unknown[]>();
     const r = router(

@@ -824,16 +824,153 @@ describe("pifi terminal extension", () => {
   });
 
   it("dismisses the terminal editor with Esc when answered remotely", async () => {
-    const { ui } = fakeUi();
+    const { ui, calls } = fakeUi();
     await load(ui);
     const result = ui.editor("Write", "pre");
     await until(() => holder.lines.some((l) => l.type === "extension_ui_request"));
     const req = holder.lines.find((l) => l.type === "extension_ui_request");
     expect(req).toMatchObject({ method: "editor", prefill: "pre" });
     holder.send({ type: "extension_ui_response", id: req.id, value: "text" });
-    expect(await result).toBe("text");
     await until(() => holder.lines.some((l) => l.type === "holder_keys"));
     expect(holder.lines.find((l) => l.type === "holder_keys").data).toBe("\u001b");
+    calls[0]!.resolve(undefined);
+    expect(await result).toBe("text");
+    expect(holder.lines.some((l) => l.type === "extension_ui_closed")).toBe(false);
+  });
+
+  describe("editors answered remotely, in Pi's dialog stack", () => {
+    /** `ui` with Pi's stack: a key goes to the last open dialog. */
+    async function stacked() {
+      const { ui } = fakeUi();
+      const open: { title: string; close: (v: unknown) => void }[] = [];
+      const dialog =
+        (dflt: unknown) =>
+        (title: string, _second?: unknown, opts?: any): Promise<unknown> =>
+          new Promise((resolve) => {
+            const entry = {
+              title,
+              close: (v: unknown) => {
+                open.splice(open.indexOf(entry), 1);
+                resolve(v);
+              },
+            };
+            opts?.signal?.addEventListener("abort", () => entry.close(dflt));
+            open.push(entry);
+          });
+      ui.select = dialog(undefined);
+      ui.editor = dialog(undefined);
+      ui.custom = (title: any) => dialog(undefined)(title);
+      await load(ui);
+      const keys = () => holder.lines.filter((l) => l.type === "holder_keys").length;
+      return {
+        ui,
+        open,
+        keys,
+        titles: () => open.map((d) => d.title),
+        /** The holder's Esc reaches Pi. */
+        esc: () => open.at(-1)?.close(undefined),
+        answer: async (title: string, value: string) => {
+          const request = () =>
+            holder.lines.find((l) => l.type === "extension_ui_request" && l.title === title);
+          await until(() => request() !== undefined);
+          holder.send({ type: "extension_ui_response", id: request().id, value });
+        },
+        closed: () => holder.lines.filter((l) => l.type === "extension_ui_closed"),
+      };
+    }
+    const settle = () => new Promise((r) => setTimeout(r, 40));
+
+    it("opens the caller's next editor only after Esc closed the answered one", async () => {
+      const t = await stacked();
+      const flow = (async () => [await t.ui.editor("one"), await t.ui.editor("two")])();
+      await t.answer("one", "first");
+      await until(() => t.keys() === 1);
+      await settle();
+      expect(t.titles()).toEqual(["one"]);
+      t.esc();
+      await until(() => t.titles().includes("two"));
+      expect(t.titles()).toEqual(["two"]);
+      await t.answer("two", "second");
+      await until(() => t.keys() === 2);
+      t.esc();
+      expect(await flow).toEqual(["first", "second"]);
+      expect(t.open).toEqual([]);
+      expect(t.closed()).toEqual([]);
+    });
+
+    it("holds another caller's dialog while the Esc is on its way", async () => {
+      const t = await stacked();
+      const first = t.ui.editor("one");
+      await t.answer("one", "first");
+      await until(() => t.keys() === 1);
+      const second = t.ui.select("two", ["A"]);
+      const custom = t.ui.custom("three");
+      // It can be answered remotely before the terminal shows it.
+      const third = t.ui.editor("four");
+      await t.answer("four", "fourth");
+      expect(await third).toBe("fourth");
+      expect(t.titles()).toEqual(["one"]);
+      t.esc();
+      expect(await first).toBe("first");
+      await until(() => t.open.length === 2);
+      expect(t.titles().sort()).toEqual(["three", "two"]);
+      t.open.find((d) => d.title === "three")!.close("done");
+      expect(await custom).toBe("done");
+      await t.answer("two", "A");
+      expect(await second).toBe("A");
+      await settle();
+      expect(t.titles()).toEqual([]);
+      expect(t.keys()).toBe(1);
+    });
+
+    it.each(["select", "custom"])(
+      "never sends Esc to a %s dialog above the answered editor",
+      async (kind) => {
+        const t = await stacked();
+        const editor = t.ui.editor("under");
+        await until(() => t.open.length === 1);
+        const above = t.ui[kind]("above", ["A"]);
+        await until(() => t.open.length === 2);
+        await t.answer("under", "text");
+        expect(await editor).toBe("text");
+        await settle();
+        expect(t.keys()).toBe(0);
+        t.open[1]!.close("A");
+        expect(await above).toBe("A");
+        // Visible again: now the key is its own.
+        await until(() => t.keys() === 1);
+        t.esc();
+        await settle();
+        expect(t.open).toEqual([]);
+        expect(t.keys()).toBe(1);
+      },
+    );
+
+    it("delivers the answer when the Esc never closes the editor", async () => {
+      const t = await stacked();
+      const result = t.ui.editor("one");
+      await until(() => t.open.length === 1);
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        const id = await vi.waitFor(() => {
+          const request = holder.lines.find((l) => l.type === "extension_ui_request");
+          expect(request).toBeDefined();
+          return request.id;
+        });
+        holder.send({ type: "extension_ui_response", id, value: "kept" });
+        await vi.waitFor(() => expect(t.keys()).toBe(1));
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(await result).toBe("kept");
+      } finally {
+        vi.useRealTimers();
+      }
+      // The next dialog still opens, and closing it tries the leftover editor again.
+      const next = t.ui.select("two", ["A"]);
+      await until(() => t.open.length === 2);
+      t.open[1]!.close("A");
+      expect(await next).toBe("A");
+      await until(() => t.keys() === 2);
+    });
   });
 
   it("re-sends pending dialogs when a control attaches", async () => {
@@ -1028,6 +1165,209 @@ describe("pifi terminal extension", () => {
         (l) => l.type === "entry_appended" && l.entry?.customType === "next-prompt:offer",
       )?.entry?.data,
     ).toEqual({ version: 1, text: "ship it" });
+  });
+
+  const responses = (id: string) =>
+    holder.lines.filter((l) => l.type === "response" && l.id === id);
+  async function command(cmd: Record<string, unknown> & { id: string }) {
+    const before = responses(cmd.id).length;
+    holder.send(cmd);
+    await until(() => responses(cmd.id).length > before);
+    return responses(cmd.id).at(-1);
+  }
+  const runtime = () => holder.lines.find((l) => l.type === "extension_hello").runtimeId as string;
+  const probe = (pi: any) => {
+    const req: any = { version: 1 };
+    pi.events.emit("pifi.remote-ui.v1", req);
+    return req.ui;
+  };
+  const enable = (n: string) =>
+    command({ type: "enable_portable_ui", id: n, runtimeId: runtime() });
+  const spec = { version: 1, title: "Allow?", kind: "approval" };
+  const portableRequests = () => holder.lines.filter((l) => l.type === "portable_ui_request");
+
+  it("offers present only to the attachment that enabled portable dialogs", async () => {
+    const { ui } = fakeUi();
+    const { pi } = await load(ui);
+    expect(holder.lines.find((l) => l.type === "extension_hello").portableUi).toBe(1);
+    expect(probe(pi).present).toBeUndefined();
+    expect(
+      (await command({ type: "enable_portable_ui", id: "e0", runtimeId: "old" })).success,
+    ).toBe(false);
+    expect(probe(pi).present).toBeUndefined();
+    expect((await enable("e1")).success).toBe(true);
+    expect(probe(pi).present).toBeTypeOf("function");
+    holder.send({ type: "control_attached" });
+    await until(() => holder.lines.filter((l) => l.type === "extension_hello").length === 2);
+    expect(probe(pi).present).toBeUndefined();
+    await enable("e2");
+    holder.send({ type: "control_detached" });
+    await command({ type: "get_commands", id: "sync" });
+    expect(probe(pi).present).toBeUndefined();
+  });
+
+  it("takes a typed answer once and repeats its receipt", async () => {
+    const { ui } = fakeUi();
+    const { pi } = await load(ui);
+    await enable("e");
+    const result = probe(pi).present(spec);
+    await until(() => portableRequests().length === 1);
+    const req = portableRequests()[0];
+    expect(req).toMatchObject({ portable: spec, ack: 1, runtimeId: runtime() });
+    const identity = { requestId: req.id, runtimeId: runtime(), attemptId: "a1" };
+    const status = async () =>
+      (await command({ type: "answer_status", id: "s", ...identity })).data;
+    expect(await status()).toEqual({ status: "pending" });
+    // A legacy value body and a malformed typed answer leave it pending.
+    holder.send({ type: "extension_ui_response", id: req.id, value: "yes" });
+    const bad = await command({ type: "answer_ui", id: "a", ...identity, answer: { value: "y" } });
+    expect(bad.success).toBe(false);
+    const stale = await command({
+      type: "answer_ui",
+      id: "b",
+      ...identity,
+      runtimeId: "old",
+      answer: { kind: "action", actionId: "allow" },
+    });
+    expect(stale.data).toEqual({ status: "closed", by: "pi" });
+    const answer = { kind: "action", actionId: "allow" };
+    expect((await command({ type: "answer_ui", id: "c", ...identity, answer })).data).toEqual({
+      status: "accepted",
+    });
+    expect(await result).toEqual(answer);
+    expect((await command({ type: "answer_ui", id: "d", ...identity, answer })).data).toEqual({
+      status: "accepted",
+    });
+    expect(await status()).toEqual({ status: "accepted" });
+    const other = { ...identity, attemptId: "a2" };
+    expect((await command({ type: "answer_ui", id: "f", ...other, answer })).data).toEqual({
+      status: "closed",
+      by: "host",
+    });
+    expect(
+      (await command({ type: "answer_status", id: "g", ...identity, attemptId: "a3" })).data,
+    ).toEqual({ status: "closed", by: "host" });
+  });
+
+  it("maps cancel, aborts and unserializable declarations without consent", async () => {
+    const { ui } = fakeUi();
+    const { pi } = await load(ui);
+    await enable("e");
+    const remote = probe(pi);
+    const first = remote.present(spec);
+    await until(() => portableRequests().length === 1);
+    holder.send({ type: "extension_ui_response", id: portableRequests()[0].id, cancelled: true });
+    expect(await first).toEqual({ kind: "cancel" });
+    const ac = new AbortController();
+    const second = remote.present(spec, { signal: ac.signal });
+    await until(() => portableRequests().length === 2);
+    ac.abort("terminal");
+    expect(await second).toEqual({ kind: "cancel" });
+    await until(() => holder.lines.some((l) => l.type === "extension_ui_closed"));
+    const circular: any = { ...spec };
+    circular.self = circular;
+    await expect(remote.present(circular)).rejects.toThrow();
+    expect(portableRequests()).toHaveLength(2);
+  });
+
+  it("acknowledges standard dialogs and reports the terminal as the winner", async () => {
+    const { ui, calls } = fakeUi();
+    await load(ui);
+    const result = ui.confirm("Sure?", "Really");
+    const requests = () => holder.lines.filter((l) => l.type === "extension_ui_request");
+    await until(() => requests().length === 1 && calls.length === 1);
+    const req = requests()[0];
+    expect(req).toMatchObject({ ack: 1, runtimeId: runtime() });
+    const identity = { requestId: req.id, runtimeId: runtime(), attemptId: "a" };
+    const wrong = await command({
+      type: "answer_ui",
+      id: "a",
+      ...identity,
+      answer: { value: "y" },
+    });
+    expect(wrong.success).toBe(false);
+    calls[0]!.resolve(true);
+    expect(await result).toBe(true);
+    const late = await command({
+      type: "answer_ui",
+      id: "b",
+      ...identity,
+      answer: { confirmed: false },
+    });
+    expect(late.data).toEqual({ status: "closed", by: "terminal" });
+    const next = ui.input("Name?");
+    await until(() => requests().length === 2);
+    const second = { requestId: requests()[1].id, runtimeId: runtime(), attemptId: "b" };
+    const ok = await command({ type: "answer_ui", id: "c", ...second, answer: { value: "n" } });
+    expect(ok.data).toEqual({ status: "accepted" });
+    expect(await next).toBe("n");
+  });
+
+  it("gives a device code only to a private read of the pending request", async () => {
+    const { ui } = fakeUi();
+    const { pi } = await load(ui);
+    await enable("e");
+    const device = {
+      verificationUri: "https://example.com/device",
+      userCode: "ABCD-EFGH",
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    };
+    let current: unknown = device;
+    void probe(pi).present(spec, { getDevicePrompt: () => current });
+    await until(() => portableRequests().length === 1);
+    const req = portableRequests()[0];
+    expect(JSON.stringify(req)).not.toContain("ABCD");
+    const read = async (runtimeId = runtime()) =>
+      (await command({ type: "read_device_prompt", id: "p", requestId: req.id, runtimeId })).data
+        .prompt;
+    expect(await read()).toEqual(device);
+    expect(await read("old")).toBeNull();
+    current = { ...device, verificationUri: "http://example.com/device" };
+    expect(await read()).toBeNull();
+    current = { ...device, expiresAt: new Date(0).toISOString() };
+    expect(await read()).toBeNull();
+    current = device;
+    holder.send({ type: "extension_ui_response", id: req.id, cancelled: true });
+    expect(await read()).toBeNull();
+  });
+
+  it("rejects, never queues, answers before the session has started", async () => {
+    pifiTerminal(fakePi());
+    await until(() => holder.lines.some((l) => l.role === "extension"));
+    for (const [id, type] of ["enable_portable_ui", "answer_ui", "answer_status"].entries()) {
+      const reply = await command({ type, id: `n${id}` });
+      expect(reply).toMatchObject({ success: false, error: "Session is not ready" });
+    }
+  });
+
+  it("tags each assistant message's events with one id, new for every message", async () => {
+    const { ui } = fakeUi();
+    const { pi, ctx } = await load(ui);
+    const assistant = { role: "assistant", content: [] };
+    for (let i = 0; i < 2; i++) {
+      pi.emit("message_start", { message: assistant }, ctx);
+      pi.emit(
+        "message_update",
+        { message: assistant, assistantMessageEvent: { type: "text_delta", delta: "same" } },
+        ctx,
+      );
+      pi.emit("message_start", { message: { role: "toolResult", content: [] } }, ctx);
+      pi.emit("message_end", { message: assistant }, ctx);
+    }
+    const ends = () => holder.lines.filter((l) => l.type === "message_end");
+    await until(() => ends().length === 2);
+    const tagged = holder.lines.filter((l) => l.pifiMessageId);
+    expect(tagged.map((l) => l.type)).toEqual([
+      "message_start",
+      "message_update",
+      "message_end",
+      "message_start",
+      "message_update",
+      "message_end",
+    ]);
+    const ids = tagged.map((l) => l.pifiMessageId);
+    expect(new Set(ids.slice(0, 3)).size).toBe(1);
+    expect(new Set(ids).size).toBe(2);
   });
 
   it("sums usage like Pi", () => {

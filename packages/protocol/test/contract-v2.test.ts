@@ -4,7 +4,9 @@ import {
   builtinToolView,
   describeTool,
   downgradeUINode,
+  FULL_UI_READER,
   type Interaction,
+  isSuggestionSignal,
   mergeToolViewData,
   type Panel,
   piEditDiffToPatch,
@@ -197,6 +199,92 @@ describe("composer.suggestions.v1", () => {
         suggestion: { text: "hi" },
       }),
     ).toThrow(/Only composer suggestions/i);
+  });
+});
+
+describe("composer.suggestions.v2", () => {
+  const signal = "\x1b[>7733;123456789012~";
+  const offer = (suggestion: Record<string, unknown>) => ({
+    placement: "composer.suggestion" as const,
+    title: "Suggested command",
+    mobileFallback: "!i make",
+    node: { t: "code" as const, text: "!i make" },
+    suggestion: { text: "!i make", kind: "command" as const, ...suggestion },
+  });
+  it("carries one signal of the exact form", () => {
+    for (const step of ["accept", "submit"]) {
+      const c = validateContribution("s", offer({ [step]: signal }));
+      expect(c.descriptor.suggestion).toEqual({ text: "!i make", kind: "command", [step]: signal });
+      expect(() => validateContribution("s", offer({ [step]: "\x1b[>7733;0~" }))).not.toThrow();
+    }
+    expect(() => validateContribution("s", offer({ accept: signal, submit: signal }))).toThrow(
+      /not both/,
+    );
+    expect(() => validateContribution("s", offer({ key: signal }))).toThrow();
+  });
+  it("refuses keys, text and anything around a signal, without repeating it", () => {
+    for (const bad of [
+      "",
+      "\t",
+      "\r",
+      "make\r",
+      "[>7733;1~",
+      "\\x1b[>7733;1~",
+      "\x1b[>7733;~",
+      "\x1b[>7733;1234567890123~",
+      "\x1b[>7733;-1~",
+      "\x1b[>7733;\u0661~",
+      "\x1b[>7734;1~",
+      "\x1b[7733;1~",
+      "\x1b[>7733;1~\n",
+      "\x1b[>7733;1~\r",
+      "\n\x1b[>7733;1~",
+      " \x1b[>7733;1~",
+      "\x1b[>7733;1~\x1b[>7733;2~",
+      7733,
+      null,
+    ]) {
+      expect(isSuggestionSignal(bad)).toBe(false);
+      for (const step of ["accept", "submit"]) {
+        expect(() => validateContribution("s", offer({ [step]: bad }))).toThrow();
+      }
+    }
+    let message = "";
+    try {
+      validateContribution("s", offer({ accept: `${signal}secret` }));
+    } catch (e) {
+      message = String(e);
+    }
+    expect(message).toMatch(/one-shot signal/);
+    expect(message).not.toMatch(/123456789012|secret/);
+  });
+  it("leaves an older reader the offer to copy, and nothing once Pi withdrew it", () => {
+    const withStep = (step: { accept?: string; submit?: string }): Panel => ({
+      sessionId: "s",
+      adapterId: "next",
+      slot: "@slot/s",
+      title: "Suggested command",
+      node: { t: "code", text: "!i make" },
+      webRenderer: false,
+      mobileFallback: "!i make",
+      updatedAt: "2026-01-01T00:00:00Z",
+      contribution: {
+        id: "s",
+        placement: "composer.suggestion",
+        suggestion: { text: "!i make", kind: "command", ...step },
+      },
+    });
+    const v1 = { ...FULL_UI_READER, handoff: false };
+    const plain = withStep({});
+    expect(projectPanel(plain, v1)).toEqual(plain);
+    expect(projectPanel(withStep({ accept: signal }), v1)).toEqual(plain);
+    const { contribution: _c, ...gone } = { ...plain, node: null };
+    expect(projectPanel(withStep({ submit: signal }), v1)).toEqual(gone);
+    for (const step of [{ accept: signal }, { submit: signal }]) {
+      expect(projectPanel(withStep(step), FULL_UI_READER)).toEqual(withStep(step));
+      const old = projectHostEvent({ type: "panel.updated", data: withStep(step) });
+      expect(JSON.stringify(old)).not.toContain("7733");
+    }
   });
 });
 
