@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 import type { Checkout, Host, Project, Workspace } from "@pifi/protocol";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { codeApi } from "../src/features/code/api";
 import { launchPrecondition, NewSessionFlow } from "../src/features/code/NewSession";
 import ProjectsView from "../src/features/projects";
 import { useSyncStore } from "../src/sync/store";
@@ -74,6 +75,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe("launchPrecondition", () => {
@@ -135,6 +137,22 @@ describe("NewSessionFlow with a location", () => {
     view.unmount();
     flow({ hostId: "mac" });
     expect((screen.getByLabelText(/What should Pi do/) as HTMLTextAreaElement).value).toBe("later");
+  });
+
+  it("keeps the launch identity on a lost reply, but not on a different prompt", async () => {
+    const start = vi.spyOn(codeApi, "createSession").mockRejectedValue(new Error("Disconnected"));
+    flow({ hostId: "mac", workspaceId: "feature" });
+    const send = async (n: number) => {
+      fireEvent.click(screen.getByRole("button", { name: "Start session" }));
+      await waitFor(() => expect(start).toHaveBeenCalledTimes(n));
+      await screen.findByText("Disconnected");
+      return start.mock.calls[n - 1]![0].requestId;
+    };
+    const first = await send(1);
+    expect(first).toMatch(/^ses_/);
+    expect(await send(2)).toBe(first);
+    fireEvent.change(screen.getByLabelText(/What should Pi do/), { target: { value: "new task" } });
+    expect(await send(3)).not.toBe(first);
   });
 
   it("does not move off an offline host or a removed worktree", () => {

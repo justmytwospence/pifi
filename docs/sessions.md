@@ -1,6 +1,8 @@
 # Sessions
 
-A session is one persistent Pi conversation in a workspace, on a host. This page is about the session screen in the web app and on a phone: the conversation and its prompt box on the left, and the inspector, a set of tabs about the branch the session works on, on the right. [The model](model.md) explains how sessions, branches and scopes relate.
+A session is a Pi conversation on one host. Open it from **Sessions** or choose a repository, checkout and worktree in **Projects**. The conversation opens first. **Changes** and **Tools** are one tap away. [The model](model.md) explains what survives closing a window and how sessions, branches and scopes relate.
+
+Starting a session is explicit. A retry of the same submission from the same open launcher reuses its request ID, so a lost response does not start another Pi. The coordinator remembers the last 128 launch receipts for each device, not a second copy of the prompt. Editing your instructions or target makes a different request.
 
 On a wide screen the session is one workspace: the conversation stays readable while what you inspect (a file, a diff, the steps of a run, an inspector tab) opens in the region beside it, and closing it returns you where you were. On a compact window or a phone one of them shows at a time, and Back returns to the conversation. The [specification](spec.md#the-workspace-contract) lists what each width keeps.
 
@@ -9,9 +11,9 @@ On a wide screen the session is one workspace: the conversation stays readable w
 The transcript shows what Pi said and did: messages, the tools it ran (a command, a file it wrote with its diff), questions it asked and your answers. Long runs fold into one line ("Worked for 2 s, edited 1 file, ran 1 command") that opens to the steps.
 
 - **Images** Pi reads or produces show in the transcript and open in a zoomable viewer in their own tab; on a phone the full-screen view turns with the device even when rotation is locked. The host keeps the image and serves it on request, and the coordinator caches it.
-- **Questions and approvals** from Pi and its plugins are cards above the prompt box. Answer once, in any client: the same card shows the answer everywhere and the terminal dialog closes by itself. A plugin's [adapter](adapters.md) may draw its own form, panel or tool card instead of the plain dialog.
+- **Questions and approvals** take the place of the idle composer. **View conversation** puts the form away without answering or losing your draft; **Respond** brings it back. The terminal and web race to answer the same decision. A stale link never silently opens a newer question. Custom decisions need [portable controls](adapters.md#portable-dialogs).
 - **Tool rows** are drawn by the plugin that owns the tool when it ships an adapter ("Updated the checklist, 2/4"), and by PiFi otherwise. Codemode scripts and their live call list, MCP calls and `tool_search` have their own views, and so do PiFi's own agent tools ("Started a session on fix-login", "Messaged Fix login, awaiting its reply").
-- **Sessions that start sessions.** A session an agent started with `pifi_start_session` shows **Started by** in its header (under the title on a phone), sits under its starter in the session list (marked `↳`), and carries the mark in a mirrored terminal client's tab. The starter's header says what it is **Waiting on**, and warns when a session it started, or one started by those, needs you. Its **Sessions** tab (in the inspector, or the phone's session panel) lists who started it and what it started. A reply that comes back to the starter is a card in its conversation: who replied and how the turn ended, what PiFi saw on the branch (uncommitted changes, commits, the pull request and its checks, the completion gate's result), then the reply itself. See [agent tools](policies.md#replies-that-come-back).
+- **Sessions that start sessions.** A session an agent started with `pifi_start_session` shows **Started by** in its header (under the title on a phone), sits under its starter in the session list (marked `↳`), and carries the mark in a mirrored terminal client's tab. The starter's header says what it is **Waiting on**, and warns when a session it started, or one started by those, needs you. **Tools → Sessions** lists who started it and what it started. A reply that comes back to the starter is a card in its conversation: who replied and how the turn ended, what PiFi saw on the branch (uncommitted changes, commits, the pull request and its checks, the completion gate's result), then the reply itself. See [agent tools](policies.md#replies-that-come-back).
 - **The conversation tree** (the icon beside the title) draws the session's branches of conversation as a graph, indenting only at forks.
 - **Chat and Terminal** switch the center between this view and Pi's own TUI for the session ([terminal sessions](terminal-sessions.md)).
 
@@ -21,14 +23,14 @@ The prompt box works like Pi's own, and follows the host's Pi keybindings ([keyb
 
 - **Steer or queue.** While Pi works, Enter steers the current turn; `Alt+Enter` queues the message as a follow-up, and `Alt+Up` takes queued messages back into the box. A failed send is a dismissable toast with Retry, and the box says why Pi cannot take messages when it cannot.
 - **Slash commands.** `/` opens the picker of Pi's commands, skills and prompt templates, and any a plugin's adapter adds.
-- **Model and effort.** The chips under the box change the model and the thinking effort; the ring shows context use, and opens to compact the conversation. On a phone effort and context open as half sheets.
+- **Model and effort.** Open **Tools → Model and context** to change your model, thinking level and context. The same controls appear in Activity above the input.
 - **Vim editing** is opt-in: Settings › This device › Composer › Vim editing is Follow Pi (on when the session's Pi edits with `pi-vim`), On or Off. Normal, Insert and Visual modes, a mode pill beside the box and a block cursor ([details](keyboard-shortcuts.md#vim-editing-in-the-prompt-box)).
-- **Extension panels and trackers** from plugins sit in the row above the box: a tracker is a live summary ("Checklist 2/4, Attach the PDF"), and opening it shows the plugin's own state. They are ordered by the plugin's priority and scroll sideways on a phone.
-- **The status footer** shows the model, effort, context use, the project and branch, an MCP chip when the session has MCP servers, and a notice when its Pi is older than PiFi's connector: reload it (the same Pi, the current PiFi build) or restart it (a new Pi process on the same conversation) from the notice.
+- **Extension panels and trackers** are available from Tools and Activity. They report live plugin state, not a second copy of the workflow.
+- **Session status** shows where Pi is running. Reload refreshes the connector in the same process; restart starts a new process on the same conversation.
 
 ## The inspector
 
-Each tab belongs to the session's branch. `Alt+[` and `Alt+]` step between tabs, the arrows beside them go back and forward through the tabs, files, diffs and steps you looked at, and a collapsed inspector leaves its tabs as icons.
+Open **Tools** for the views below. The reader opens beside the conversation where there is room; otherwise it opens over it. Back returns to your previous view. `Alt+[` and `Alt+]` step between available views.
 
 | Tab | What it shows |
 |---|---|
@@ -37,9 +39,9 @@ Each tab belongs to the session's branch. `Alt+[` and `Alt+]` step between tabs,
 | **Files** | The workspace's file tree. **Name** goes to any file by parts of its path in any order (`retry src`), at a line with `retry.ts:40`; the empty field offers the files you opened last on this device. **Contents** searches what the files say, as literal text, and opens a match at its line. Filter to changed files, follow breadcrumbs, and see a file's history. Files open in the main pane with syntax highlighting. |
 | **Details** | The session as a property grid: project, branch, path (both copyable), changed files, issue, host and its Pi version, the host's machine now (CPU, memory and the disk with PiFi's state, also in Settings › Hosts), the terminals it is viewed in (Viewed in), model, context use, profile, who controls it, active policies, and the pull request at a glance. |
 | **PR** | Once the branch has a pull request: its state, status chips for review and merge, checks grouped by outcome, review threads grouped by file, and the actions that apply, such as a guarded squash merge. [GitHub](github.md) explains what it never does. |
-| **MCP** | When the session's Pi has MCP servers: one list of servers that open to their tools, with health, a search, Reconnect, and Sign in for servers that need it. The inspector tab and the footer chip show the same state. |
+| **MCP** | When the session's Pi has MCP servers: one list of servers that open to their tools, with health, a search, Reconnect, and Sign in for servers that need it. The indicator in Tools reflects the same state. |
 | **Sessions** | When the session started other sessions, or was started by one: the starter, and each started session with its state, a peek at its latest output, whether its reply is awaited, and a box to answer or interrupt it without leaving. |
-| **Plugin panels** | Any panel an adapter adds ("Checklist"), as its own tab. |
+| **Plugin panels** | Open a live widget or panel from Tools, including ones supplied by your plugins. |
 
 **Editing a file.** **Edit** in an open file turns it into a plain text editor, and **Save** (`Cmd+S`, or `Ctrl+S`) writes it on the host. Nothing is saved to the file by itself. Until you save, your edit is a draft in this browser: it survives closing the tab and restarting the browser, waits under **Unsaved drafts** in Files, and is deleted when you save, discard or sign out. If the browser cannot store it, PiFi says so and keeps the tab open.
 
@@ -67,4 +69,4 @@ Settings › Projects › a project › Pi settings compares each host's per-pro
 
 ## On a phone
 
-Under 768 px wide the app is a stack of screens under a floating tab bar that shows every tab's icon and label. Each tab keeps its place: tapping it returns to the screen you left it on, and tapping the current one goes to its root and then to the top. A session opens over the list, which stays where it was underneath, and the tab bar steps aside; the back button, or in the installed iOS app a swipe from the left edge, returns to it. The page's main action, such as New session, is the round button beside the tab bar. Menus open as bottom sheets. A diff under Changes is the same one as on a wide screen, with word-level changes, unchanged lines that open and your comments under their lines. Within a session, a switcher under the title (Chat, Changes, Files, PR, Details, and Sessions when the session has a family) is always visible and you can also swipe between its panes; the session's options and its facts are in Details. One-line notices drag sideways to dismiss. Installed to the Home Screen, the app picks up a new deploy when it resumes. The [iOS app](platforms.md) draws the tab bar, the session list and Attention natively and shows these same pages under its own bars.
+On a phone, **Sessions**, **Projects** and **More** are the roots. The list remembers your position. Opening a conversation, file or review gives it the width of the screen; use Back to return. Changes keeps the same word-level diffs and line comments as desktop. Open Tools for additional views and plugin commands. To receive [push notifications](notifications.md) on iPhone, install the site to the Home Screen. The [iOS wrapper](platforms.md) does not receive push.

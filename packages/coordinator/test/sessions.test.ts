@@ -213,6 +213,28 @@ describe("sessions", () => {
     expect(t!.c.config.sessionStartTimeoutMs).toBe(17 * 60_000);
   });
 
+  it("replays a lost launch reply without running the same request twice", async () => {
+    const { project } = await setup();
+    const main = project.workspaces.find((w: { provenance: string }) => w.provenance === "main")!;
+    const body = {
+      requestId: "ses_01MATFP57AV99DFZ77EPHRYSV4",
+      projectId: project.id,
+      workspace: { existingId: main.id },
+      prompt: "first task",
+    };
+    const release = holdCommand("session.start");
+    const start = (patch = {}) => t!.admin("POST", "/api/sessions", { ...body, ...patch });
+    const first = await start();
+    expect(first.status).toBe(202);
+    await host!.waitForCommand("session.start");
+    const again = await start();
+    expect(again.body.id).toBe(first.body.id);
+    expect((await start({ prompt: "different" })).status).toBe(409);
+    expect(host!.commands.filter((c) => c.command.type === "session.start")).toHaveLength(1);
+    await releaseAndFlush(release);
+    expect((await start()).body.id).toBe(first.body.id);
+  });
+
   it("waits for a start receipt beyond the generic command deadline", async () => {
     const { project } = await setup({ commandTimeoutMs: 50, sessionStartTimeoutMs: 1000 });
     const release = holdCommand("session.start");

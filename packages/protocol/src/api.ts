@@ -140,6 +140,11 @@ export const RemoveWorkspaceRequest = z.object({
 });
 
 export const CreateSessionRequest = z.object({
+  /** Stable across retries of one launcher submission, scoped to the signed-in device. */
+  requestId: z
+    .string()
+    .regex(/^ses_[0-9A-HJKMNP-TV-Z]{26}$/)
+    .optional(),
   projectId: z.string(),
   workspace: z.union([
     z.object({ existingId: z.string() }),

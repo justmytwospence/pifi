@@ -44,6 +44,7 @@ const w = (id: string) => `/api/workspaces/${encodeURIComponent(id)}`;
 const t = (id: string) => `/api/tasks/${encodeURIComponent(id)}`;
 
 export type CreateSessionBody = {
+  requestId?: string;
   projectId: string;
   workspace:
     | { existingId: string }

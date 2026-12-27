@@ -3,6 +3,8 @@ import {
   issueBranchSetHas,
   issueLookup,
   issueUnstarted,
+  newId,
+  PI_SUPPORTED_RANGE,
   type Profile,
   primarySession,
   type Scope,
@@ -43,7 +45,7 @@ import { currentScopeId } from "../scopes/selection";
 import { effectiveWhere, useSelectedWhere, whereLabel } from "../scopes/where";
 import { CheckoutPrepare } from "../settings/CheckoutPrepare";
 import { openIssue } from "../workboard/api";
-import { codeApi } from "./api";
+import { type CreateSessionBody, codeApi } from "./api";
 import {
   branchFromPrompt,
   branchProblem,
@@ -118,7 +120,9 @@ export function launchPrecondition(
     return fail(`${host.name} is offline. Reconnect it or choose another host.`, "connect");
   if (!host.piCompatible) {
     return fail(
-      `Update Pi on ${host.name}; ${host.piVersion ?? "no Pi installation"} is outside the tested range.`,
+      host.piVersion
+        ? `Pi ${host.piVersion} on ${host.name} is outside ${PI_SUPPORTED_RANGE}. If Pi is newer, update the PiFi host.`
+        : `Install Pi on ${host.name} before starting a session.`,
       "update",
     );
   }
@@ -484,6 +488,7 @@ export function NewSessionFlow({
   const [submitting, setSubmitting] = useState(false);
   const [preparingCheckout, setPreparingCheckout] = useState(false);
   const inFlight = useRef(false);
+  const submission = useRef<{ key: string; requestId: string } | null>(null);
   const promptProject = useRef<string | null>(null);
   const issueBack = useRef<HTMLButtonElement>(null);
   const issueOrigin = useRef<HTMLElement | null>(null);
@@ -732,7 +737,7 @@ export function NewSessionFlow({
     setSubmitting(true);
     setError(null);
     try {
-      const s = await codeApi.createSession({
+      const body: CreateSessionBody = {
         projectId: f.projectId,
         workspace:
           f.mode === "existing"
@@ -745,7 +750,11 @@ export function NewSessionFlow({
         profileId: f.profileId || null,
         prompt: f.prompt,
         ...(f.title.trim() ? { title: f.title.trim() } : {}),
-      });
+      };
+      const key = JSON.stringify(body);
+      if (submission.current?.key !== key) submission.current = { key, requestId: newId("ses") };
+      const s = await codeApi.createSession({ ...body, requestId: submission.current.requestId });
+      submission.current = null;
       useSyncStore.getState().upsertSessionIfMissing(s);
       rememberInitialPrompt(s.id, f.prompt);
       usePrefs.getState().set("lastNewSessionProjectId", f.projectId);

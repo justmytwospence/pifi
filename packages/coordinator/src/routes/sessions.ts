@@ -37,8 +37,9 @@ import {
 } from "@pifi/protocol";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
+import { sha256 } from "../auth.js";
 import type { CoordinatorContext } from "../context.js";
-import { parse, requirePerson } from "../http.js";
+import { deviceOf, parse, requirePerson } from "../http.js";
 import { requireService } from "../services.js";
 import {
   archiveSession,
@@ -289,10 +290,31 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: CoordinatorCont
 
   app.post("/api/sessions", async (req, reply) => {
     const body = parse(CreateSessionRequest, req.body);
-    // Validate the scope first so nothing is created on error.
+    // The first record is synchronous, in the transaction which creates the session. A lost
+    // HTTP reply can be retried without a second session, even while its worktree is starting.
+    type Receipt = { requestId: string; fingerprint: string; sessionId: string };
+    const key = `sessionLaunches:${deviceOf(req).id}`;
+    const { requestId } = body;
+    const receipts = requestId ? ctx.store.getSetting<Receipt[]>(key, []) : [];
+    const prior = receipts.find((r) => r.requestId === requestId);
+    const fingerprint = requestId ? sha256(JSON.stringify(body)) : "";
+    if (prior) {
+      if (prior.fingerprint !== fingerprint)
+        throw new PiFiError("conflict", "This launch request belongs to a different session.");
+      return reply.code(202).send(ctx.store.sessions.require(prior.sessionId));
+    }
     const scopeId = body.scopeId ?? body.viewId;
     const scope = scopeId ? ctx.store.scopes.require(scopeId) : null;
-    const { session } = createSession(ctx, body);
+    let recorded = false;
+    const { session } = createSession(ctx, body, (saved) => {
+      // createSession records the worktree again asynchronously. Do not rewind newer receipts.
+      if (!requestId || recorded) return;
+      recorded = true;
+      ctx.store.setSetting(key, [
+        ...receipts.slice(-127),
+        { requestId, fingerprint, sessionId: saved.id },
+      ]);
+    });
     if (scope) pinIfOutsideScope(ctx, scope.id, session.id);
     return reply.code(202).send(session);
   });
