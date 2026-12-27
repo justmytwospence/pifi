@@ -6,10 +6,16 @@ import type { SyncStore } from "../src/sync/store";
 import { session, task } from "./fixtures";
 
 const mock = vi.hoisted(() => ({ state: {} as SyncStore }));
-vi.mock("../src/sync/store", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/sync/store")>()),
-  useSyncStore: (selector: (state: SyncStore) => unknown) => selector(mock.state),
-}));
+vi.mock("../src/sync/store", async (importOriginal) => {
+  const store = await importOriginal<typeof import("../src/sync/store")>();
+  return {
+    ...store,
+    useSyncStore: Object.assign(
+      (selector: (state: SyncStore) => unknown) => selector(mock.state),
+      store.useSyncStore,
+    ),
+  };
+});
 
 const { EntityChip, entityOf } = await import("../src/features/desk/EntityChip");
 const { inPlay } = await import("../src/features/desk");
