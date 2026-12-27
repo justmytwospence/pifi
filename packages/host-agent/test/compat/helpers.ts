@@ -10,9 +10,15 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { PiTerminalProcess, spawnHolder, terminalSupport } from "@pifi/pi-runtime";
+import {
+  type ManagedSession,
+  PiTerminalProcess,
+  spawnHolder,
+  terminalSupport,
+} from "@pifi/pi-runtime";
 import type {
   AdapterInfo,
+  CommandView,
   HostCommand,
   HostEvent,
   Interaction,
@@ -20,6 +26,7 @@ import type {
   Profile,
   SessionAdaptersResult,
   TranscriptItem,
+  UINode,
 } from "@pifi/protocol";
 import { ADAPTER_CONTRACT_FEATURE } from "@pifi/protocol";
 import {
@@ -37,9 +44,11 @@ import {
 import { expect } from "vitest";
 import { makeRuntimeTerminalScope } from "../../../pi-runtime/test/terminal-scope.js";
 import { type HostAgentHandle, runHostAgent, silentLogger } from "../../src/index.js";
-import { FakeCoordinator, mockProfile, startCommand, waitFor } from "../helpers.js";
+import { FakeCoordinator, mockProfile, sleep, startCommand, waitFor } from "../helpers.js";
 
 export { waitFor };
+
+type ResourceSnapshot = Awaited<ReturnType<ManagedSession["resources"]>>;
 
 /** Suite checkout. Required checks fail rather than skip when it is unavailable. */
 export const PLUGINS_DIR = process.env.PIFI_PI_PLUGINS_DIR ?? "";
@@ -51,13 +60,56 @@ export type PluginName =
   | "pi-todo"
   | "pi-bg"
   | "pi-subagents"
-  | "pi-status-footer";
+  | "pi-status-footer"
+  | "pi-cache-guard"
+  | "pi-clear-screen"
+  | "pi-compact-plan"
+  | "pi-mermaid"
+  | "pi-model-families"
+  | "pi-model-waterfall"
+  | "pi-pressure"
+  | "pi-prose-width"
+  | "pi-recap"
+  | "pi-reload-all"
+  | "pi-rewind"
+  | "pi-ship"
+  | "pi-sidebar"
+  | "pi-system1"
+  | "pi-cc-render"
+  | "pi-context"
+  | "pi-copy"
+  | "pi-diff-review"
+  | "pi-herdr"
+  | "pi-history-search"
+  | "pi-interactive-shell"
+  | "pi-issues"
+  | "pi-mcp-device-login"
+  | "pi-next-prompt"
+  | "pi-stash"
+  | "pi-trends"
+  | "pi-vim";
 
 export const pluginDir = (name: PluginName) => join(PLUGINS_DIR, "packages", name);
 
-/** A plugin's extension entry, relative to the pi-plugins root (pi-todo keeps it at the top). */
-export const pluginExtension = (name: PluginName) =>
-  name === "pi-todo" ? `packages/${name}/index.ts` : `packages/${name}/src/index.ts`;
+/** A plugin's extension entry as the suite's root manifest declares it (paths differ). */
+export function pluginExtension(name: PluginName, suiteDir = PLUGINS_DIR): string {
+  const manifest = JSON.parse(readFileSync(join(suiteDir, "package.json"), "utf8"));
+  const entry = (manifest.pi.extensions as string[])
+    .map((path) => path.replace(/^\.\//, ""))
+    .find((path) => path.startsWith(`packages/${name}/`));
+  if (!entry) throw new Error(`The suite manifest declares no extension for ${name}`);
+  return entry;
+}
+
+/**
+ * Whether the suite has typed dialogs (`present`) and the remote surfaces built on them. Older
+ * compatibility pins skip only the cases that need them; a suite that has them runs every one.
+ */
+export function portableSuite(): boolean {
+  return (
+    PLUGINS_DIR !== "" && existsSync(join(PLUGINS_DIR, "packages/pi-tool-gate/src/portable.ts"))
+  );
+}
 
 /**
  * The `settings.json` `packages` entry that loads `plugins` from the pi-plugins checkout, the way
@@ -68,7 +120,7 @@ export function pluginPackages(plugins: PluginName[], suiteDir = PLUGINS_DIR) {
   return [
     {
       source: suiteDir,
-      extensions: plugins.map(pluginExtension),
+      extensions: plugins.map((name) => pluginExtension(name, suiteDir)),
       skills: [],
       prompts: [],
       themes: [],
@@ -108,6 +160,80 @@ export async function resourceSnapshot(h: CompatHarness, s: CompatSession) {
   expect(snapshot.bindingId).not.toBe("");
   expect(live.bridgeFeatures).toEqual(hello);
   return snapshot;
+}
+
+/**
+ * Poll the live bridge's own snapshot until it matches. Only this read is retried: it is refused
+ * while a reloaded runtime is being bound to the controller, so a match also proves it is bound.
+ */
+export async function waitForResources(
+  h: CompatHarness,
+  s: CompatSession,
+  match: (snapshot: ResourceSnapshot) => boolean,
+  label: string,
+  timeoutMs = 30000,
+): Promise<ResourceSnapshot> {
+  const live = h.agent.supervisor.managedSession(s.id)!;
+  const end = Date.now() + timeoutMs;
+  let last = "";
+  for (;;) {
+    try {
+      const snapshot = await live.resources();
+      if (match(snapshot)) return snapshot;
+      const { runtimeId, hasEditorDraft, pendingDialogs } = snapshot;
+      last = JSON.stringify({ runtimeId, hasEditorDraft, pendingDialogs });
+    } catch (error) {
+      last = String(error);
+    }
+    if (Date.now() > end) throw new Error(`timed out waiting for ${label}; last: ${last}`);
+    await sleep(20);
+  }
+}
+
+/**
+ * Run a command that reloads Pi's extensions, until the new runtime is bound to the host and its
+ * adapters have reopened. The host refuses prompts while they reload.
+ */
+export async function promptReload(
+  h: CompatHarness,
+  s: CompatSession,
+  command: string,
+): Promise<void> {
+  const before = await waitForResources(h, s, () => true, `${command}: a bound runtime`);
+  const adapters = () => h.agent.supervisor.sessionAdapters(s.id);
+  const generation = adapters().generation;
+  await s.prompt(command);
+  await waitForResources(
+    h,
+    s,
+    (now) => now.runtimeId !== before.runtimeId,
+    `${command}: the reloaded runtime`,
+    60000,
+  );
+  await waitFor(
+    () => adapters().generation !== generation && adapters().blockedReason === null,
+    60000,
+    `${command}: the reopened adapters`,
+  );
+}
+
+/**
+ * Press Enter on the draft a command left in the terminal editor, and wait for its run. A terminal
+ * command's receipt comes before its dialogs, so the draft is awaited rather than assumed.
+ */
+export async function submitDraft(
+  h: CompatHarness,
+  s: CompatSession & { terminal: { write(keys: string): void } },
+): Promise<void> {
+  await waitForResources(
+    h,
+    s,
+    (now) => now.hasEditorDraft && now.pendingDialogs === 0,
+    "the draft in the terminal editor, with every dialog closed",
+  );
+  const before = s.settledCount();
+  s.terminal.write("\r");
+  await s.waitSettled(before);
 }
 
 /** Resource inspection and effective trust/source provenance are separate capabilities. */
@@ -289,6 +415,8 @@ export async function startCompatHarness(opts: {
   writableSuite?: boolean;
   /** Write extra files into the isolated agent dir before Pi starts. */
   agentFiles?: Record<string, string>;
+  /** Extra environment for Pi and the host (fake CLIs on PATH, a fake Herdr). */
+  env?: Record<string, string>;
   /**
    * Give Pi an empty temp HOME (default true), so user-level plugin config (~/.config/...),
    * skills (~/.agents) and plugin state outside PI_CODING_AGENT_DIR (pi-bg's ~/.pi/agent/bg)
@@ -394,6 +522,7 @@ export async function startCompatHarness(opts: {
       pi.env.XDG_CONFIG_HOME = join(home, ".config");
       pi.env.XDG_STATE_HOME = join(home, ".local", "state");
     }
+    Object.assign(pi.env, opts.env);
     // No `-e` extensions and no bundled adapters: Pi loads the plugins from the settings.json
     // package entry and the host loads their adapters through the plugin tier.
     const agent = await scope.launch(
@@ -576,6 +705,142 @@ export async function startCompatHarness(opts: {
     }
     throw err;
   }
+}
+
+// ---- typed dialogs and remote surfaces ----
+
+/** A presentation's nodes, through sections and lists. */
+export function uiNodes(node: UINode): UINode[] {
+  if (node.t === "section") return [node, ...node.children.flatMap(uiNodes)];
+  if (node.t === "list") return [node, ...node.items.flatMap(uiNodes)];
+  return [node];
+}
+
+export type FormNode = Extract<UINode, { t: "form" }>;
+
+export function formOf(i: Interaction): FormNode {
+  const form = uiNodes(i.presentation).find((n): n is FormNode => n.t === "form");
+  if (!form) throw new Error(`no form in ${JSON.stringify(i.presentation)}`);
+  return form;
+}
+
+/**
+ * A form answer as a client submits it: every visible field, from `overrides`, else its initial
+ * value or prefill, else (for a select) its first option.
+ */
+export function formResponse(i: Interaction, overrides: Record<string, unknown> = {}) {
+  const values: Record<string, any> = {};
+  for (const field of formOf(i).fields) {
+    if (field.showIf) {
+      const given = [values[field.showIf.field]].flat();
+      if (!field.showIf.values.some((v) => given.includes(v))) continue;
+    }
+    let value = overrides[field.name];
+    if (value === undefined) {
+      if (field.kind === "text") value = field.prefill;
+      else if (field.kind === "select") value = field.initial ?? field.options[0]?.value;
+      else if (field.kind === "multiselect") value = [];
+    }
+    if (value !== undefined) values[field.name] = value;
+  }
+  return { kind: "form" as const, values };
+}
+
+export function actionResponse(i: Interaction, label: string | RegExp) {
+  const actions = uiNodes(i.presentation).flatMap((n) => (n.t === "actions" ? n.actions : []));
+  const action = actions.find((a) =>
+    typeof label === "string" ? a.label === label : label.test(a.label),
+  );
+  if (!action) throw new Error(`no action ${label} in ${JSON.stringify(actions)}`);
+  return { kind: "action" as const, actionId: action.id };
+}
+
+/** The next pending dialog not in `seen`, which it joins. */
+export async function nextDialog(
+  s: CompatSession,
+  seen: Set<string>,
+  label: string,
+  match: (i: Interaction) => boolean = () => true,
+  timeoutMs = 30000,
+): Promise<Interaction> {
+  let found: Interaction | undefined;
+  await waitFor(
+    () => {
+      found = s
+        .latestInteractions()
+        .find((i) => i.state === "pending" && !seen.has(i.id) && match(i));
+      return found !== undefined;
+    },
+    timeoutMs,
+    label,
+  );
+  seen.add(found!.id);
+  return found!;
+}
+
+/** A generic `select` or `input` dialog's answer: the option matching `choice`, or the text. */
+export function selectResponse(i: Interaction, choice: RegExp) {
+  const field = formOf(i).fields[0]!;
+  const options = field.kind === "text" ? [] : field.options;
+  const found = options.find((o) => choice.test(o.label));
+  if (!found) throw new Error(`no option ${choice} in ${JSON.stringify(options)}`);
+  return { kind: "form" as const, values: { [field.name]: found.value } };
+}
+
+export function textResponse(i: Interaction, text: string) {
+  return formResponse(i, { [formOf(i).fields[0]!.name]: text });
+}
+
+/** A command PiFi shows as a web view (`pifi.web-command.v1`) instead of a terminal overlay. */
+export async function commandView(s: CompatSession, command: string): Promise<CommandView> {
+  const result = (await s.prompt(command)) as { disposition: string; view?: CommandView };
+  expect(result, command).toMatchObject({ disposition: "view" });
+  return result.view!;
+}
+
+/** The command behind a view's action, as the view's button runs it. */
+export function viewCommand(view: CommandView, label: string | RegExp): string {
+  const action = view.actions.find((a) =>
+    typeof label === "string" ? a.label === label : label.test(a.label),
+  );
+  if (!action) throw new Error(`no view action ${label} in ${JSON.stringify(view.actions)}`);
+  return action.command;
+}
+
+/** The text a `notify` since `from` showed. */
+export const notices = (s: CompatSession, from = 0): string =>
+  s.uiRequests
+    .slice(from)
+    .filter((r) => r.method === "notify")
+    .map((r) => r.message)
+    .join("\n");
+
+/** A refused answer: `invalid_request`, with the same card still pending. */
+export async function expectRefused(
+  h: CompatHarness,
+  s: CompatSession,
+  i: Interaction,
+  response: Extract<HostCommand, { type: "session.answer" }>["response"],
+): Promise<void> {
+  const receipt = await h.coord.command({
+    type: "session.answer",
+    sessionId: s.id,
+    interactionId: i.id,
+    revision: i.revision,
+    response,
+    deviceId: "dev_compat",
+  });
+  expect(receipt).toMatchObject({ ok: false, error: { code: "invalid_request" } });
+  expect(s.latestInteractions().find((x) => x.id === i.id)?.state).toBe("pending");
+}
+
+/** Maintained plugin journeys never leave a wait only the terminal can answer. */
+export function expectNoUnsupportedWait(s: CompatSession): void {
+  expect(
+    s
+      .latestInteractions()
+      .filter((i) => i.state === "unsupported" || i.source.kind === "unsupported_custom"),
+  ).toEqual([]);
 }
 
 /** Tool definition (`function` object) Pi declared to the model, from recorded requests. */

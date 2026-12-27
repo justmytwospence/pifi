@@ -2,16 +2,21 @@
 // @module-tag compat
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { terminalSupport } from "@pifi/pi-runtime";
 import { type AdapterContribution, validateContribution } from "@pifi/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   type CompatHarness,
   compatSkipReason,
+  expectNoUnsupportedWait,
   legacyBoundAdapter,
+  notices,
   pluginDir,
   pluginInfo,
+  portableSuite,
   recordResult,
   startCompatHarness,
+  waitFor,
 } from "./helpers.js";
 
 const skip = compatSkipReason();
@@ -93,3 +98,40 @@ describe.skipIf(skip !== null)(`status-footer compat${skip ? ` (${skip})` : ""}`
     results.discovered = true;
   });
 });
+
+const terminalSkip =
+  skip ??
+  (!portableSuite()
+    ? "suite has no remote surfaces"
+    : !terminalSupport().ok
+      ? "terminal support unavailable"
+      : null);
+describe.skipIf(terminalSkip !== null)(
+  `status-footer commands${terminalSkip ? ` (${terminalSkip})` : ""}`,
+  () => {
+    let h: CompatHarness;
+    beforeAll(async () => {
+      h = await startCompatHarness({
+        plugins: ["pi-status-footer"],
+        script: [],
+        terminalSessions: true,
+      });
+    });
+    afterAll(async () => {
+      await h?.dispose();
+    });
+
+    it("runs the status command from the composer", async () => {
+      const s = await h.startSession();
+      const run = async (command: string, notice: string) => {
+        const from = s.uiRequests.length;
+        await s.prompt(command);
+        await waitFor(() => notices(s, from).includes(notice), 15000, `${command} notice`);
+      };
+      await run("/status", "Model: mock/mock-1");
+      await run("/status working off", "Working row disabled");
+      await run("/status working on", "Working row enabled");
+      expectNoUnsupportedWait(s);
+    }, 90000);
+  },
+);

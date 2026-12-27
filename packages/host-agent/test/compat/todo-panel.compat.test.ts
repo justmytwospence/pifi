@@ -1,15 +1,24 @@
 // @module-tag slow
 // @module-tag compat
+import { terminalSupport } from "@pifi/pi-runtime";
 import { type MockScript, when } from "@pifi/test-fixtures";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   type CompatHarness,
+  commandView,
   compatSkipReason,
   declaredTool,
+  expectNoUnsupportedWait,
   legacyBoundAdapter,
+  nextDialog,
+  notices,
   pluginInfo,
+  portableSuite,
   recordResult,
   startCompatHarness,
+  textResponse,
+  viewCommand,
+  waitFor,
 } from "./helpers.js";
 
 const skip = compatSkipReason();
@@ -118,3 +127,83 @@ describe.skipIf(skip !== null)(`todo tracker compat${skip ? ` (${skip})` : ""}`,
     expect(updates.length).toBeGreaterThanOrEqual(3);
   });
 });
+
+const portableSkip =
+  skip ??
+  (!portableSuite()
+    ? "suite has no remote surfaces"
+    : !terminalSupport().ok
+      ? "terminal support unavailable"
+      : null);
+describe.skipIf(portableSkip !== null)(
+  `todo web actions${portableSkip ? ` (${portableSkip})` : ""}`,
+  () => {
+    let h: CompatHarness;
+    beforeAll(async () => {
+      h = await startCompatHarness({ plugins: ["pi-todo"], script, terminalSessions: true });
+    });
+    afterAll(async () => {
+      await h?.dispose();
+    });
+
+    it("views and updates todos from the web view", async () => {
+      const s = await h.startSession();
+      const before = s.settledCount();
+      await s.prompt("please plan the work");
+      await s.waitSettled(before);
+      const seen = new Set<string>();
+      const item = (id: number) => commandView(s, `/todos show ${id}`);
+      const titles = async () => (await commandView(s, "/todos")).actions.map((a) => a.label);
+      /** Run a command and wait for the notice it ends with. */
+      const run = async (command: string, notice: RegExp) => {
+        const from = s.uiRequests.length;
+        await s.prompt(command);
+        await waitFor(() => notice.test(notices(s, from)), 15000, `notice ${notice}`);
+      };
+      const list = await commandView(s, "/todos");
+      expect(list.actions.map((a) => a.label)).toEqual([
+        "#1 Write the compat tests",
+        "#2 Update the docs",
+      ]);
+
+      // Start the second; a button from before the change cannot change it afterwards.
+      const stale = await commandView(s, viewCommand(list, "#2 Update the docs"));
+      await run(viewCommand(stale, "Start"), /Updated todo #2/);
+      expect(JSON.stringify((await item(2)).body)).toContain("Status: active");
+      await run(viewCommand(stale, "Done"), /changed since it was shown/);
+
+      await run(viewCommand(await item(2), "Pause"), /Updated todo #2/);
+
+      await s.prompt(viewCommand(await item(2), "Edit"));
+      const editor = await nextDialog(s, seen, "todo editor");
+      expect(await s.answer(editor, textResponse(editor, "Update the guides"))).toMatchObject({
+        status: "answered",
+      });
+      await waitFor(
+        () => JSON.stringify(s.panels()).includes("Update the guides"),
+        15000,
+        "tracker after edit",
+      ).catch(async (err) => {
+        // An adapter disabled by an old Pi publishes no tracker; the view is authoritative.
+        if ((await titles()).includes("#2 Update the guides")) return;
+        throw err;
+      });
+      expect(await titles()).toContain("#2 Update the guides");
+
+      await run(viewCommand(await item(2), "Done"), /Updated todo #2/);
+      expect((await item(2)).actions.map((a) => a.label)).not.toContain("Done");
+
+      for (const confirmed of [false, true]) {
+        await s.prompt(viewCommand(await item(1), "Delete"));
+        const card = await nextDialog(s, seen, "delete confirmation");
+        await s.answer(card, { kind: "confirm", confirmed });
+        const end = Date.now() + 15000;
+        const want = (t: string[]) => t.includes("#1 Write the compat tests") !== confirmed;
+        while (!want(await titles())) {
+          if (Date.now() > end) throw new Error(`delete ${confirmed} did not settle`);
+        }
+      }
+      expectNoUnsupportedWait(s);
+    }, 120000);
+  },
+);

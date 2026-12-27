@@ -1,6 +1,6 @@
 // @module-tag slow
 // @module-tag compat
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { terminalSupport } from "@pifi/pi-runtime";
 import type { Interaction } from "@pifi/protocol";
@@ -10,11 +10,21 @@ import {
   type CompatHarness,
   type CompatSession,
   compatSkipReason,
+  expectNoUnsupportedWait,
+  expectRefused,
+  formOf,
+  formResponse,
   legacyBoundAdapter,
+  nextDialog,
+  notices,
   pluginInfo,
+  portableSuite,
   recordResult,
+  selectResponse,
   startCompatHarness,
+  textResponse,
   toolItem,
+  uiNodes,
   waitFor,
 } from "./helpers.js";
 
@@ -216,8 +226,16 @@ describe.skipIf(terminalSkip !== null)(
         [],
       );
       const card = pending[0]!;
-      const legacy = await legacyBoundAdapter(h, s, "pi-tool-gate", "tool-gate");
-      if (legacy) {
+      const portable = portableSuite();
+      const legacy = !portable && (await legacyBoundAdapter(h, s, "pi-tool-gate", "tool-gate"));
+      if (portable) {
+        // A typed dialog needs no adapter; the plugin built it from the held call itself.
+        expect(card).toMatchObject({ adapterId: null, kind: "approval" });
+        const facts = (card.presentation as any).children.find((c: any) => c.t === "facts");
+        expect(facts.items).toContainEqual(
+          expect.objectContaining({ label: "Directory", value: h.pi.cwd }),
+        );
+      } else if (legacy) {
         expect(card).toMatchObject({
           adapterId: null,
           source: { kind: "extension_ui", method: "select" },
@@ -296,5 +314,252 @@ describe.skipIf(terminalSkip !== null)(
         status: "already_answered",
       });
     }, 90000);
+  },
+);
+
+/** The newest `<<command>>` the user asked for that has no tool result yet. */
+function requested(r: { messages: any[] }): string | undefined {
+  const at = r.messages.findLastIndex(
+    (m) => m.role === "user" && /<<[^<>]+>>/.test(JSON.stringify(m.content)),
+  );
+  if (at < 0 || r.messages.slice(at).some((m) => m.role === "tool")) return undefined;
+  return JSON.stringify(r.messages[at].content).match(/<<([^<>]+)>>/)?.[1];
+}
+const actionScript: MockScript = [
+  {
+    when: (r) => requested(r) !== undefined,
+    reply: (r) => ({ toolCalls: [{ name: "bash", arguments: { command: requested(r) } }] }),
+  },
+  { when: when.toolResult("bash"), reply: { text: "done" } },
+];
+
+/** Every file under `dir`, concatenated, for finding what the gate persisted. */
+function contents(dir: string): string {
+  if (!existsSync(dir)) return "";
+  return readdirSync(dir, { withFileTypes: true, recursive: true })
+    .filter((e) => e.isFile())
+    .map((e) => readFileSync(join(e.parentPath, e.name), "utf8"))
+    .join("\n");
+}
+
+const portableSkip = terminalSkip ?? (!portableSuite() ? "suite has no typed dialogs" : null);
+describe.skipIf(portableSkip !== null)(
+  `tool-gate typed approval actions${portableSkip ? ` (${portableSkip})` : ""}`,
+  () => {
+    let h: CompatHarness;
+    beforeAll(async () => {
+      // Manual approvals: every held call asks the user and offers rules, with no judge involved.
+      h = await startCompatHarness({
+        plugins: ["pi-tool-gate"],
+        script: actionScript,
+        terminalSessions: true,
+        agentFiles: { "tool-gate.json": JSON.stringify({ defaultApproval: "manual" }) },
+      });
+    });
+    afterAll(async () => {
+      await h?.dispose();
+    });
+
+    async function hold(command: string, session?: CompatSession, seen = new Set<string>()) {
+      const s = session ?? (await h.startSession());
+      const before = s.settledCount();
+      await s.prompt(`please run <<${command}>>`);
+      const card = await nextDialog(s, seen, `approval for ${command}`);
+      expect(card).toMatchObject({ adapterId: null, kind: "approval" });
+      expect(JSON.stringify(card.presentation)).toContain(command);
+      return { s, card, before, seen };
+    }
+    const act = (actionId: string) => ({ kind: "action" as const, actionId });
+    const made = (name: string) => existsSync(join(h.pi.cwd, name));
+
+    async function finished(s: CompatSession, before: number, blocked: boolean) {
+      await s.waitSettled(before);
+      expectNoUnsupportedWait(s);
+      const end = s.toolEnds("bash").at(-1);
+      expect(end?.isError).toBe(blocked);
+      return JSON.stringify(end?.result);
+    }
+
+    it("answers a typed approval in a terminal session and runs only what was allowed", async () => {
+      const a = await hold("mkdir gate-once");
+      expect(await a.s.answer(a.card, act("allow-once"))).toMatchObject({ status: "answered" });
+      await finished(a.s, a.before, false);
+      expect(made("gate-once")).toBe(true);
+      expect(await a.s.answer(a.card, act("allow-once"))).toMatchObject({
+        status: "already_answered",
+      });
+    }, 90000);
+
+    it("blocks a held call", async () => {
+      const a = await hold("mkdir gate-block");
+      expect(await a.s.answer(a.card, act("block"))).toMatchObject({ status: "answered" });
+      await finished(a.s, a.before, true);
+      expect(made("gate-block")).toBe(false);
+    }, 90000);
+
+    it("refuses a fabricated action and never allows on cancel", async () => {
+      const a = await hold("mkdir gate-cancel");
+      await expectRefused(h, a.s, a.card, act("allow-everything"));
+      expect(await a.s.answer(a.card, { kind: "cancel" })).toMatchObject({ status: "answered" });
+      await finished(a.s, a.before, true);
+      expect(made("gate-cancel")).toBe(false);
+    }, 90000);
+
+    it("blocks with a typed message for the agent", async () => {
+      const a = await hold("mkdir gate-message");
+      expect(await a.s.answer(a.card, act("block-message"))).toMatchObject({ status: "answered" });
+      const followUp = await nextDialog(a.s, a.seen, "block message");
+      expect(
+        await a.s.answer(followUp, formResponse(followUp, { message: "use rsync instead" })),
+      ).toMatchObject({ status: "answered" });
+      expect(await finished(a.s, a.before, true)).toContain("use rsync instead");
+      expect(made("gate-message")).toBe(false);
+    }, 90000);
+
+    it("edits the offered rule, shows it for review, then allows it", async () => {
+      const a = await hold("ln -sf /dev/null gate-edit");
+      expect(await a.s.answer(a.card, act("edit-rule"))).toMatchObject({ status: "answered" });
+      const editor = await nextDialog(a.s, a.seen, "rule editor");
+      const field = formOf(editor).fields.find((f) => f.name === "rule");
+      expect(field).toMatchObject({ kind: "text", prefill: expect.any(String) });
+      expect(await a.s.answer(editor, formResponse(editor, { rule: "Bash(ln:*)" }))).toMatchObject({
+        status: "answered",
+      });
+      const review = await nextDialog(a.s, a.seen, "edited rule review");
+      expect(JSON.stringify(review.presentation)).toContain("Bash(ln:*)");
+      expect(made("gate-edit")).toBe(false);
+      expect(await a.s.answer(review, act("allow-session"))).toMatchObject({ status: "answered" });
+      await finished(a.s, a.before, false);
+    }, 90000);
+
+    it("allows a rule for this session and does not ask again", async () => {
+      const a = await hold("mkdir -p gate-session");
+      expect(await a.s.answer(a.card, act("allow-session"))).toMatchObject({ status: "answered" });
+      await finished(a.s, a.before, false);
+      const cards = a.s.latestInteractions().length;
+      const next = a.s.settledCount();
+      await a.s.prompt("please run <<mkdir -p gate-session>>");
+      await finished(a.s, next, false);
+      expect(a.s.latestInteractions()).toHaveLength(cards);
+    }, 90000);
+
+    it("allows a rule for the project and persists it", async () => {
+      const a = await hold("touch gate-project");
+      expect(await a.s.answer(a.card, act("allow-project"))).toMatchObject({ status: "answered" });
+      await finished(a.s, a.before, false);
+      expect(contents(join(h.pi.agentDir, "projects"))).toContain("touch");
+      const s = await h.startSession();
+      const before = s.settledCount();
+      await s.prompt("please run <<touch gate-project>>");
+      await finished(s, before, false);
+      expect(s.latestInteractions()).toEqual([]);
+    }, 90000);
+
+    it("allows a rule everywhere and persists it for the user", async () => {
+      const a = await hold("cp /dev/null gate-everywhere");
+      expect(await a.s.answer(a.card, act("allow-everywhere"))).toMatchObject({
+        status: "answered",
+      });
+      await finished(a.s, a.before, false);
+      expect(readFileSync(join(h.pi.agentDir, "tool-gate.json"), "utf8")).toContain("cp");
+    }, 90000);
+  },
+);
+
+describe.skipIf(portableSkip !== null)(
+  `tool-gate composer controls${portableSkip ? ` (${portableSkip})` : ""}`,
+  () => {
+    let h: CompatHarness;
+    beforeAll(async () => {
+      h = await startCompatHarness({
+        plugins: ["pi-tool-gate"],
+        script: actionScript,
+        terminalSessions: true,
+      });
+    });
+    afterAll(async () => {
+      await h?.dispose();
+    });
+
+    /** The workflow and approval choices the Mode tracker shows as active. */
+    const activeModes = (s: CompatSession) =>
+      s
+        .panels()
+        .filter((p) => p.adapterId === "tool-gate" && p.node)
+        .flatMap((p) => uiNodes(p.node!))
+        .flatMap((n) => (n.t === "actions" ? n.actions : []))
+        .filter((a) => a.active)
+        .map((a) => a.id);
+
+    it("answers the mode offer through a generic dialog", async () => {
+      const s = await h.startSession();
+      const seen = new Set<string>();
+      const sent = s.prompt("/mode");
+      const offer = await nextDialog(s, seen, "mode picker");
+      expect(offer.adapterId).toBeNull();
+      expect(await s.answer(offer, selectResponse(offer, /chat/i))).toMatchObject({
+        status: "answered",
+      });
+      await sent;
+      const from = s.uiRequests.length;
+      await s.prompt("/gate status");
+      await waitFor(() => /chat/i.test(notices(s, from)), 15000, "chat workflow in status");
+      expectNoUnsupportedWait(s);
+    }, 90000);
+
+    it("switches workflow and approvals from the composer", async () => {
+      const s = await h.startSession();
+      if (await legacyBoundAdapter(h, s, "pi-tool-gate", "tool-gate")) {
+        const from = s.uiRequests.length;
+        await s.prompt("/mode chat");
+        await s.prompt("/approvals yolo");
+        await s.prompt("/gate status");
+        await waitFor(() => /chat/i.test(notices(s, from)), 15000, "modes in status");
+        return;
+      }
+      await waitFor(() => activeModes(s).length > 0, 15000, "mode tracker");
+      for (const actionId of ["workflow:chat", "approvals:yolo", "workflow:work"]) {
+        await h.coord.ok({
+          type: "session.adapterAction",
+          sessionId: s.id,
+          adapterId: "tool-gate",
+          actionId,
+          payload: null,
+        });
+        await waitFor(() => activeModes(s).includes(actionId), 15000, `${actionId} active`);
+      }
+      expect(activeModes(s)).toEqual(expect.arrayContaining(["workflow:work", "approvals:yolo"]));
+      expectNoUnsupportedWait(s);
+    }, 90000);
+
+    it("manages permission rules through generic dialogs", async () => {
+      const s = await h.startSession();
+      const seen = new Set<string>();
+      const answer = async (
+        label: string,
+        make: (i: Interaction) => Parameters<CompatSession["answer"]>[1],
+      ) => {
+        const card = await nextDialog(s, seen, label);
+        expect(await s.answer(card, make(card))).toMatchObject({ status: "answered" });
+      };
+      const rule = "Bash(cat:*)";
+
+      let from = s.uiRequests.length;
+      let sent = s.prompt("/gate rules");
+      await answer("rules list", (i) => selectResponse(i, /^Add a rule/));
+      await answer("which list", (i) => selectResponse(i, /^allow$/));
+      await answer("which scope", (i) => selectResponse(i, /This session/));
+      await answer("rule text", (i) => textResponse(i, rule));
+      await sent;
+      await waitFor(() => notices(s, from).includes(rule), 15000, "rule added");
+
+      from = s.uiRequests.length;
+      sent = s.prompt("/gate rules");
+      await answer("rules list", (i) => selectResponse(i, /cat:\*/));
+      await answer("rule menu", (i) => selectResponse(i, /^Remove$/));
+      await sent;
+      await waitFor(() => /Removed from allow/.test(notices(s, from)), 15000, "rule removed");
+      expectNoUnsupportedWait(s);
+    }, 120000);
   },
 );

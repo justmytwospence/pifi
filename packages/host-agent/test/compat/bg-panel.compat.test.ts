@@ -1,14 +1,20 @@
 // @module-tag slow
 // @module-tag compat
+import { terminalSupport } from "@pifi/pi-runtime";
 import { type MockScript, when } from "@pifi/test-fixtures";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   type CompatHarness,
+  commandView,
   compatSkipReason,
+  expectNoUnsupportedWait,
   legacyBoundAdapter,
+  nextDialog,
   pluginInfo,
+  portableSuite,
   recordResult,
   startCompatHarness,
+  viewCommand,
   waitFor,
 } from "./helpers.js";
 
@@ -126,3 +132,103 @@ describe.skipIf(skip !== null)(`bg tracker compat${skip ? ` (${skip})` : ""}`, (
     expect(updates().length).toBeGreaterThanOrEqual(2);
   });
 });
+
+const portableSkip =
+  skip ??
+  (!portableSuite()
+    ? "suite has no remote surfaces"
+    : !terminalSupport().ok
+      ? "terminal support unavailable"
+      : null);
+const longScript: MockScript = [
+  {
+    when: when.userSays("start the long job"),
+    reply: {
+      toolCalls: [
+        {
+          name: "bg_run",
+          arguments: {
+            command: "echo bg-output-line; sleep 300",
+            name: "compat-long",
+            kind: "job",
+          },
+        },
+      ],
+    },
+  },
+  { when: when.toolResult("bg_run"), reply: { text: "started" } },
+];
+
+describe.skipIf(portableSkip !== null)(
+  `bg web actions${portableSkip ? ` (${portableSkip})` : ""}`,
+  () => {
+    let h: CompatHarness;
+    beforeAll(async () => {
+      h = await startCompatHarness({
+        plugins: ["pi-bg"],
+        script: longScript,
+        terminalSessions: true,
+      });
+    });
+    afterAll(async () => {
+      await h?.dispose();
+    });
+
+    it("lists jobs, reads output and confirms a stop from the web view", async () => {
+      const s = await h.startSession();
+      await s.prompt("please start the long job");
+      // Pi deliberately holds the turn while a job can still wake it. The control must work then.
+      await waitFor(() => s.toolEnds("bg_run").length > 0, 15000, "job registered");
+      const id = s.toolEnds("bg_run").at(-1)?.result?.details?.id as string;
+      const seen = new Set<string>();
+      const confirm = async (command: string, confirmed: boolean) => {
+        await s.prompt(command);
+        const card = await nextDialog(s, seen, `confirmation of ${command}`);
+        expect(await s.answer(card, { kind: "confirm", confirmed })).toMatchObject({
+          status: "answered",
+        });
+      };
+      /** Poll the task list until `done` holds for it. */
+      const list = async (done: (actions: string[]) => boolean, label: string) => {
+        const end = Date.now() + 20000;
+        for (;;) {
+          const view = await commandView(s, "/tasks");
+          if (done(view.actions.map((a) => a.label))) return view;
+          if (Date.now() > end) throw new Error(`timed out waiting for ${label}`);
+        }
+      };
+
+      let view = await list((a) => a.includes("Stop compat-long"), "running job");
+      expect(JSON.stringify(view.body)).toContain("compat-long");
+      const output = await commandView(s, viewCommand(view, "Output compat-long"));
+      expect(JSON.stringify(output.body)).toContain("bg-output-line");
+
+      // Declining leaves the job running.
+      await confirm(viewCommand(view, "Stop compat-long"), false);
+      view = await list((a) => a.includes("Stop compat-long"), "still running");
+
+      // The tracker row's Stop asks the same question.
+      if (!(await legacyBoundAdapter(h, s, "pi-bg", "bg"))) {
+        await h.coord.ok({
+          type: "session.adapterAction",
+          sessionId: s.id,
+          adapterId: "bg",
+          actionId: `stop:${id}`,
+          payload: null,
+        });
+        const card = await nextDialog(s, seen, "tracker stop confirmation");
+        await s.answer(card, { kind: "confirm", confirmed: false });
+        view = await list((a) => a.includes("Stop compat-long"), "running after tracker");
+      }
+
+      await confirm(viewCommand(view, "Stop compat-long"), true);
+      view = await list((a) => a.includes("Clear ended"), "stopped job");
+      expect(view.actions.map((a) => a.label)).not.toContain("Stop compat-long");
+
+      await confirm(viewCommand(view, "Clear ended"), true);
+      view = await list((a) => !a.includes("Clear ended"), "cleared list");
+      expect(JSON.stringify(view.body)).not.toContain("compat-long");
+      expectNoUnsupportedWait(s);
+    }, 120000);
+  },
+);

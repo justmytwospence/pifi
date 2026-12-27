@@ -1,16 +1,23 @@
 // @module-tag slow
 // @module-tag compat
 import { existsSync } from "node:fs";
+import { terminalSupport } from "@pifi/pi-runtime";
 import type { TranscriptItem } from "@pifi/protocol";
 import { type MockScript, when } from "@pifi/test-fixtures";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   type CompatHarness,
+  commandView,
   compatSkipReason,
+  expectNoUnsupportedWait,
   legacyBoundAdapter,
+  nextDialog,
   pluginInfo,
+  portableSuite,
   recordResult,
   startCompatHarness,
+  textResponse,
+  viewCommand,
   waitFor,
 } from "./helpers.js";
 
@@ -104,3 +111,108 @@ describe.skipIf(skip !== null)(`subagents compat${skip ? ` (${skip})` : ""}`, ()
     expect(["done", "running"]).toContain(item.data.status);
   });
 });
+
+const portableSkip =
+  skip ??
+  (!portableSuite()
+    ? "suite has no remote surfaces"
+    : !terminalSupport().ok
+      ? "terminal support unavailable"
+      : null);
+const SLOW_TASK = "Count the sleeping sheep";
+const slowScript: MockScript = [
+  // Long enough to stop the first run, and to steer the resumed one, while each is mid-request.
+  { when: when.userSays(SLOW_TASK), reply: { text: "counted", delayMs: 15000 } },
+  {
+    when: when.userSays("please delegate slowly"),
+    reply: {
+      toolCalls: [
+        {
+          name: "subagent",
+          arguments: {
+            task: SLOW_TASK,
+            label: "sheep",
+            agent: "general",
+            model: "mock/mock-1",
+            thinking: "off",
+            async: true,
+          },
+        },
+      ],
+    },
+  },
+  { when: when.toolResult("subagent"), reply: { text: "delegated" } },
+];
+
+describe.skipIf(portableSkip !== null)(
+  `subagents web actions${portableSkip ? ` (${portableSkip})` : ""}`,
+  () => {
+    let h: CompatHarness;
+    beforeAll(async () => {
+      h = await startCompatHarness({
+        plugins: ["pi-subagents"],
+        script: slowScript,
+        terminalSessions: true,
+      });
+    });
+    afterAll(async () => {
+      await h?.dispose();
+    });
+
+    it("lists runs and stops one from the web view", async () => {
+      const s = await h.startSession();
+      await s.prompt("please delegate slowly");
+      // A background child can keep the parent turn open until the child has finished.
+      await waitFor(() => s.toolEnds("subagent").length > 0, 30000, "child registered");
+      const seen = new Set<string>();
+      /** Poll a view until it offers `label`. */
+      const offering = async (command: string, label: RegExp) => {
+        const end = Date.now() + 30000;
+        for (;;) {
+          const view = await commandView(s, command);
+          if (view.actions.some((a) => label.test(a.label))) return view;
+          if (Date.now() > end) throw new Error(`timed out waiting for ${label} in ${command}`);
+        }
+      };
+
+      const runs = await offering("/subagents", /^Stop /);
+      expect(JSON.stringify(runs.body)).toContain("sheep");
+      const open = viewCommand(runs, /^Open .*sheep$/);
+      let detail = await offering(open, /^Stop$/);
+      const stats = await commandView(s, viewCommand(runs, "Stats"));
+      expect(stats.actions.map((a) => a.label)).toContain("Back to runs");
+
+      await s.prompt(viewCommand(detail, "Stop"));
+      const confirm = await nextDialog(s, seen, "stop confirmation");
+      await s.answer(confirm, { kind: "confirm", confirmed: true });
+      detail = await offering(open, /^Resume$/);
+      expect(detail.actions.map((a) => a.label)).not.toContain("Stop");
+
+      // Resume starts a new background run; steering it reaches the child's conversation.
+      const requests = h.mock.requests.length;
+      await s.prompt(viewCommand(detail, "Resume"));
+      await waitFor(
+        () =>
+          h.mock.requests
+            .slice(requests)
+            .some((r) => JSON.stringify(r.messages).includes(SLOW_TASK)),
+        30000,
+        "resumed child request",
+      );
+      const resumed = await offering("/subagents", /^Stop /);
+      const resumedDetail = await offering(viewCommand(resumed, /^Open .*\(resumed\)/), /^Steer$/);
+      await s.prompt(viewCommand(resumedDetail, "Steer"));
+      const message = await nextDialog(s, seen, "steer message");
+      expect(await s.answer(message, textResponse(message, "count goats instead"))).toMatchObject({
+        status: "answered",
+      });
+      await waitFor(
+        () =>
+          h.mock.requests.some((r) => JSON.stringify(r.messages).includes("count goats instead")),
+        60000,
+        "steered child request",
+      );
+      expectNoUnsupportedWait(s);
+    }, 180000);
+  },
+);

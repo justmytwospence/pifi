@@ -1,5 +1,6 @@
 // @module-tag slow
 // @module-tag compat
+import { terminalSupport } from "@pifi/pi-runtime";
 import type { Interaction } from "@pifi/protocol";
 import { type MockScript, when } from "@pifi/test-fixtures";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -8,8 +9,14 @@ import {
   type CompatSession,
   compatSkipReason,
   declaredTool,
+  expectNoUnsupportedWait,
+  expectRefused,
+  formOf,
+  formResponse,
   legacyBoundAdapter,
+  nextDialog,
   pluginInfo,
+  portableSuite,
   recordResult,
   startCompatHarness,
   toolItem,
@@ -39,7 +46,31 @@ const questions = [
   },
 ];
 
+const followUps = [
+  {
+    question: "Deploy now?",
+    header: "Deploy",
+    options: [
+      { label: "Yes", description: "Ship it" },
+      { label: "No", description: "Wait" },
+    ],
+  },
+  {
+    question: "Which environment?",
+    header: "Env",
+    showIf: { header: "Deploy", answers: ["Yes"] },
+    options: [
+      { label: "Staging", description: "Safe" },
+      { label: "Production", description: "Real" },
+    ],
+  },
+];
+
 const script: MockScript = [
+  {
+    when: when.userSays("quiz the follow-up"),
+    reply: { toolCalls: [{ name: "ask_user_question", arguments: { questions: followUps } }] },
+  },
   {
     when: when.userSays("ask me"),
     reply: { toolCalls: [{ name: "ask_user_question", arguments: { questions } }] },
@@ -231,3 +262,166 @@ describe.skipIf(skip !== null)(`ask-user-question compat${skip ? ` (${skip})` : 
     }
   });
 });
+
+const terminalSkip =
+  skip ??
+  (!portableSuite()
+    ? "suite has no typed dialogs"
+    : !terminalSupport().ok
+      ? "terminal support unavailable"
+      : null);
+describe.skipIf(terminalSkip !== null)(
+  `ask-user-question terminal compat${terminalSkip ? ` (${terminalSkip})` : ""}`,
+  () => {
+    let h: CompatHarness;
+    beforeAll(async () => {
+      h = await startCompatHarness({
+        plugins: ["pi-ask-user-question"],
+        script,
+        terminalSessions: true,
+      });
+    });
+    afterAll(async () => {
+      await h?.dispose();
+    });
+
+    async function ask(s: CompatSession, prompt = "please ask me some questions") {
+      const before = s.settledCount();
+      const seen = new Set<string>();
+      await s.prompt(prompt);
+      const card = await nextDialog(s, seen, "typed questionnaire");
+      // One typed form, answered without an adapter or a chain of selects.
+      expect(card).toMatchObject({ adapterId: null, kind: "question" });
+      return { card, before };
+    }
+
+    async function outcome(s: CompatSession, before: number) {
+      await s.waitSettled(before);
+      expect(s.latestInteractions()).toHaveLength(1);
+      expectNoUnsupportedWait(s);
+      const end = s.toolEnds("ask_user_question").at(-1);
+      expect(end?.isError).toBe(false);
+      return end?.result?.details;
+    }
+
+    it("answers the whole questionnaire from one typed dialog in a terminal session", async () => {
+      const s = await h.startSession();
+      const { card, before } = await ask(s);
+      expect(formOf(card).fields).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ name: "q0", kind: "select" }),
+          expect.objectContaining({ name: "q1", kind: "multiselect" }),
+        ]),
+      );
+      const response = formResponse(card, {
+        q0: "Apple",
+        q0_note: "ripe ones",
+        q1: ["A", "C"],
+        note: "overall note",
+      });
+      expect(await s.answer(card, response)).toMatchObject({ status: "answered" });
+      const details = await outcome(s, before);
+      expect(details).toMatchObject({
+        cancelled: false,
+        note: "overall note",
+        answers: [
+          { header: "Fruit", kind: "option", answer: "Apple", notes: "ripe ones" },
+          { header: "Toppings", kind: "multi", selected: ["A", "C"] },
+        ],
+      });
+      expect(await s.answer(card, response)).toMatchObject({ status: "already_answered" });
+    }, 90000);
+
+    it("takes a typed answer of its own alongside multi-select picks", async () => {
+      const s = await h.startSession();
+      const { card, before } = await ask(s);
+      const response = formResponse(card, { q0: { other: "Durian" }, q1: ["B", "Honey"] });
+      expect(await s.answer(card, response)).toMatchObject({ status: "answered" });
+      expect(await outcome(s, before)).toMatchObject({
+        answers: [
+          { header: "Fruit", kind: "custom", answer: "Durian" },
+          { header: "Toppings", kind: "multi", selected: ["B", "Honey"] },
+        ],
+      });
+    }, 90000);
+
+    it("skips a single question and leaves a multi-select empty", async () => {
+      const s = await h.startSession();
+      const { card, before } = await ask(s);
+      const fruit = formOf(card).fields.find((f) => f.name === "q0");
+      const skipValue =
+        fruit?.kind === "select"
+          ? fruit.options.find((o) => /skip/i.test(o.label))?.value
+          : undefined;
+      expect(skipValue).toEqual(expect.any(String));
+      expect(await s.answer(card, formResponse(card, { q0: skipValue }))).toMatchObject({
+        status: "answered",
+      });
+      expect(await outcome(s, before)).toMatchObject({
+        cancelled: false,
+        answers: [
+          { header: "Fruit", kind: "unanswered", answer: null },
+          { header: "Toppings", kind: "unanswered", answer: null },
+        ],
+      });
+    }, 90000);
+
+    it("cancels the questionnaire", async () => {
+      const s = await h.startSession();
+      const { card, before } = await ask(s);
+      expect(await s.answer(card, { kind: "cancel" })).toMatchObject({ status: "answered" });
+      expect(await outcome(s, before)).toMatchObject({ cancelled: true });
+    }, 90000);
+
+    it("asks a follow-up only when its condition holds and refuses a hidden answer", async () => {
+      const s = await h.startSession();
+      const first = await ask(s, "quiz the follow-up");
+      await expectRefused(h, s, first.card, {
+        kind: "form",
+        values: { q0: "No", q1: "Production" },
+      });
+      expect(await s.answer(first.card, formResponse(first.card, { q0: "No" }))).toMatchObject({
+        status: "answered",
+      });
+      expect(await outcome(s, first.before)).toMatchObject({
+        answers: [
+          { header: "Deploy", answer: "No" },
+          { header: "Env", kind: "skipped", answer: null },
+        ],
+      });
+
+      const other = await h.startSession();
+      const second = await ask(other, "quiz the follow-up");
+      expect(
+        await other.answer(second.card, formResponse(second.card, { q0: "Yes", q1: "Production" })),
+      ).toMatchObject({ status: "answered" });
+      expect(await outcome(other, second.before)).toMatchObject({
+        answers: [
+          { header: "Deploy", answer: "Yes" },
+          { header: "Env", answer: "Production" },
+        ],
+      });
+    }, 120000);
+
+    it("lets the terminal dialog's answer win over a later web answer", async () => {
+      const s = await h.startLaunchedSession();
+      const { card, before } = await ask(s);
+      await waitFor(
+        () => s.terminal.output().includes("Apple"),
+        15000,
+        "native questionnaire screen",
+      );
+      s.terminal.write("\x1b");
+      await waitFor(
+        () =>
+          s.latestInteractions().some((i) => i.id === card.id && i.resolution?.by === "terminal"),
+        15000,
+        "terminal resolution",
+      );
+      expect(await s.answer(card, formResponse(card, { q0: "Apple" }))).toMatchObject({
+        status: "already_answered",
+      });
+      expect(await outcome(s, before)).toMatchObject({ cancelled: true });
+    }, 90000);
+  },
+);
