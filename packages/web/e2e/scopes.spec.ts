@@ -1,3 +1,4 @@
+import { catalogConnection } from "./fixtures/catalog";
 import { expect, test, uid } from "./support";
 
 test.describe("settings scopes", () => {
@@ -14,7 +15,10 @@ test.describe("settings scopes", () => {
       const dialog = page.getByRole("dialog", { name: "New scope" });
       await dialog.getByLabel("Name", { exact: true }).fill(name);
       await dialog.getByRole("radio", { name: /^GitHub issues/ }).check();
+      // The catalog spec connects and disconnects its own account in parallel. Use the seed.
+      const { id } = await catalogConnection(api, "pifi-e2e");
       const form = dialog.getByTestId("github-source-form");
+      await form.getByLabel("GitHub connection", { exact: true }).selectOption(id);
       await form.getByLabel("GitHub owner", { exact: true }).fill("acme");
       await dialog.getByRole("button", { name: "Save", exact: true }).click();
       const card = section.getByRole("region", { name });
@@ -50,6 +54,7 @@ test.describe("settings scopes", () => {
       // And choosing GitHub issues connects it again, as a scope of mode all.
       await renamed.getByRole("button", { name: "Edit" }).click();
       await edit.getByRole("radio", { name: /^GitHub issues/ }).check();
+      await edit.getByLabel("GitHub connection", { exact: true }).selectOption(id);
       await edit
         .getByTestId("github-source-form")
         .getByLabel("GitHub owner", { exact: true })
