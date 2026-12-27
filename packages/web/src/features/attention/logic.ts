@@ -99,6 +99,31 @@ export function openAttentionCount(
   return inboxRows(attention, decisions, tasks, batches, "open", now).count;
 }
 
+/**
+ * What the Sessions list has no row for: items and decisions that belong to no listed session
+ * (automations, tasks, hosts), counted as the inbox counts them.
+ */
+export function activityCount(
+  attention: AttentionItem[],
+  decisions: DecisionRequest[],
+  sessions: Record<string, Session>,
+  now = Date.now(),
+  tasks: Record<string, Task> = {},
+  batches: AutomationBatchSummary[] = [],
+): number {
+  const listed = (id: string | null) => {
+    const s = id ? sessions[id] : undefined;
+    return !!s && s.archivedAt === null && s.role !== "overseer";
+  };
+  return openAttentionCount(
+    attention.filter((a) => !listed(a.sessionId)),
+    decisions,
+    now,
+    tasks,
+    batches,
+  );
+}
+
 /** One request of a batch: an attention item or a due decision that no item stands for. */
 export type BatchChild<T> =
   | { kind: "item"; key: string; item: T & { decisions: DecisionRequest[] } }

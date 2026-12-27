@@ -6,9 +6,21 @@ Build a self-hosted Pi metaharness that combines interactive coding, remote exec
 
 One persistent session must be accessible from terminal, desktop web, and mobile PWA. A task card, notification, and conversation must reference the same work.
 
-The primary acceptance journey:
+The normal journey is **find work, open the exact session, see what changed, act, go back**. Three targets are fixed:
+
+1. A push takes **one tap to the exact actionable request**, not a session list.
+2. From Sessions, **one tap opens a session**, including a waiting child.
+3. From an existing worktree, **one tap opens its primary session**. New session is a separate action.
+
+No routine action requires knowing a command. Navigation, command search and push agree on the same IDs and never guess from titles.
+
+The acceptance journeys:
+
+> Start `pi` in a worktree on the Mac. A gate asks about a change. On the phone the first row is the actual question, with its repository, branch and machine. Tapping the notification opens the command, scope and choices. Block it with a note: the prompt disappears on the Mac, the phone confirms the outcome, and the reply streams into the same conversation. Back returns to the same place, with the NUC's work still visible.
 
 > Create a task on the phone. The coordinator dispatches it to a host, creates a repo-local worktree, and starts Pi with extensions. A plugin asks a question. Answer on desktop; all clients reflect the answer. Attach from terminal, take over, then return the session to automation. The task finishes into Review. A notification opens the result. Restarting the coordinator never duplicates the run.
+
+Design and test against a Mac and a NUC holding the same repository, similarly named branches, an offline host, a busy parent, a waiting child, an unanswered plan and a dirty checkout. Empty-state screenshots are not acceptance evidence. The words for work, place and view are in [the model](model.md).
 
 This is an implementation specification, not a mockup brief. Build real persistence, execution, synchronization, and failure handling.
 
@@ -327,17 +339,19 @@ Support light and dark with restrained surfaces, clear borders, readable text, a
 
 ### Platforms
 
-Desktop web, mobile web, the installed web app and the iOS app share one web core and one design system. [platforms.md](platforms.md) is the contract: layout follows width (the breakpoints above), affordances follow input capability (`pointer-coarse`, `pointer-fine`, hover), and only `native.ts` knows the platform (`data-platform` is `web`, `ios` or `android`; `data-shell` is `browser`, `pwa` or `native`; both are truthful). Every phone browser and the PWA get one PiFi phone look. The shared primitives (`Dialog`, `Sheet`, `Menu`, `Screen`, `List`) adapt to the width themselves. A capability exists on every surface that can support it.
+Desktop web, mobile web, the installed web app and the iOS app share one web core and one design system. [platforms.md](platforms.md) is the contract: layout follows width (the breakpoints above), affordances follow input capability (`pointer-coarse`, `pointer-fine`, hover), and only `native.ts` knows the platform (`data-platform` is `web`, `ios` or `android`; `data-shell` is `browser`, `pwa` or `native`; both are truthful). Every phone browser and the PWA get one PiFi phone look. The shared primitives (`Dialog`, `Sheet`, `Menu`, `Screen`, `List`) adapt to the width themselves. A capability exists on every surface that can support it. The installed iPhone web app, with Web Push, is the primary phone target; the iOS app stays compatible and receives no push.
 
 ### Typography and density
 
 Interface text (navigation, headings, labels, controls, your own messages) uses the system sans. Reading text (Pi's replies, plans, task objectives, issue and pull request bodies, Markdown previews) uses Source Serif 4 with sans headings, mono code and sans tables. Headings are balanced and paragraphs avoid orphans; reading text keeps a 60-80 character measure where the layout allows; tables use tabular figures.
 
-Type is set in roles, not sizes: large title, title, headline, body, callout, subhead, footnote and caption, defined with the radii, control heights and motion in one token file (`tokens.css`). Wide layouts keep their sizes (22, 16, 15, 14, 14, 13, 12 and 11 px). Below 768 px the roles grow (34, 17, 17, 17, 16, 15, 13 and 11 px), controls become capsules 44 px tall, cards, groups and sheets take larger radii, and bars are translucent glass; the legacy `text-xs` to `text-2xl` and `rounded-md` to `rounded-2xl` scales follow the phone values so existing screens scale with them. Session and attention rows keep the wide list's card metrics on a phone (a 15 px title and 13 px lines in a surface card, 2 px apart, under pill headings), and sheets sit edge to edge on the screen's bottom edge.
+Type is set in roles, not sizes: large title, title, headline, body, callout, subhead, footnote and caption, defined with the radii, control heights and motion in one token file (`tokens.css`). Wide layouts keep their sizes (22, 16, 15, 14, 14, 13, 12 and 11 px). Below 768 px the roles grow (34, 17, 17, 17, 16, 15, 13 and 11 px), controls become capsules 44 px tall, cards, groups and sheets take larger radii, and bars are translucent glass; the legacy `text-xs` to `text-2xl` and `rounded-md` to `rounded-2xl` scales follow the phone values so existing screens scale with them. Session rows are flat rows parted by rules at every width, and sheets sit edge to edge on the screen's bottom edge.
 
 Settings > This device > Display > Density offers Compact, Standard and Comfortable, and decides how much each list item and transcript entry shows. Unset, it is Compact at phone widths and Standard elsewhere. Compact keeps session rows to two lines and cards to their essentials; Standard adds each session's latest reply and the cards' details; Comfortable adds the run location, issues, two-line previews and task objectives. In conversations it sets reading-text size and leading (15/1.5, 16/1.6, 17/1.65 px) and the space between entries; Comfortable also shows every message's time and the last lines of a finished command. Touch screens keep 44x44 targets at every density. With "Use a roomier layout when everything fits" (on by default) the session list and both boards use the roomiest density at or above the setting whose content still fits without scrolling (a board only when every column fits), and return toward the setting, animated, as they fill up; they change only after a moment without touching, scrolling or typing, and not while a search has text. Conversations always follow the setting.
 
-Use text plus icons for status. Never rely on color alone.
+Use text plus icons for status and urgency. Never rely on color alone.
+
+Every everyday and secondary view shares one quiet list and detail language: flat rows parted by dividers and whitespace rather than tiles inside cards, one selected-row tint, one accent for the current primary action. Use the existing theme variables, role sizes, safe areas, `.tap` and reduced-motion behavior ([platforms.md](platforms.md#input)). Do not add floating corner buttons, permanent inspector strips, repeated badges, rows that animate into a new order under a finger, hover-only controls or separate desktop and phone preference matrices. Themes and accessibility settings stay.
 
 On desktop and compact widths, pages sit on an inset canvas: the rail and the session navigator are on the background, and the page is a rounded, bordered surface sheet.
 
@@ -345,34 +359,25 @@ Toolbar selects are chips that read `Label: value`; the picker stays the native 
 
 Touch targets: at least 44×44 CSS pixels. Respect safe areas and on-screen keyboards.
 
-Touch gestures (phone): gestures are shortcuts for controls that are also on screen, never the only way to do something. Long-press opens an item's actions (session rows, Board and task cards, your own messages); the item sinks or highlights while held, and no text selection starts. Menus open as bottom action sheets: grouped cards, settings as switches, destructive actions last, a Cancel button, drag down to close. A session row swipes left to reveal More and Archive (Stop while it runs; a long swipe runs the outer one, and Archive offers Undo) and right to reveal Rename (and Clear when it needs input). An attention item swipes right to open its session and left to clear or dismiss it. The Board and Tasks lists swipe sideways between columns, empty ones included, and the tab underline (or a segmented control's selection) follows the finger. In a session, swipe left from the chat to Changes, PR and Details, and right back to the chat and then to the session list. Swiping from the left edge goes back one screen where the system has no back gesture of its own (the installed iOS web app; Safari and the iOS app have theirs): the screen moves with the finger and the one beneath it, the real previous screen, slides out from under it. Tapping the current bottom tab returns to the tab's first screen, and tapping it there scrolls to the top. Haptics confirm a committed swipe, a tab change or a sent message where the device has them (the system's feedback in the iOS app).
+Touch gestures (phone): gestures are shortcuts for controls that are also on screen, never the only way to do something. Long-press opens an item's actions (session rows, Board and task cards, your own messages); the item sinks or highlights while held, and no text selection starts. Menus open as bottom action sheets: grouped cards, settings as switches, destructive actions last, a Cancel button, drag down to close. A session row swipes left to reveal More and Archive (Stop while it runs; a long swipe runs the outer one, and Archive offers Undo) and right to reveal Rename (and Clear when it needs input). An attention item swipes right to open its session and left to clear or dismiss it. The Board and Tasks lists swipe sideways between columns, empty ones included, and the tab underline (or a segmented control's selection) follows the finger. Swiping from the left edge goes back one screen where the system has no back gesture of its own (the installed iOS web app; Safari and the iOS app have theirs): the screen moves with the finger and the one beneath it, the real previous screen, slides out from under it. Tapping the current bottom tab returns to the tab's first screen, and tapping it there scrolls to the top. Haptics confirm a committed swipe, a tab change or a sent message where the device has them (the system's feedback in the iOS app).
 
 Use consistent terminology: task, run, session, workspace, host.
 
 ### Navigation
 
-Desktop global rail: 64 pixels wide, labeled on expansion.
+Two places for work: **Sessions** and **Projects**. **More** holds the rest. The layout is fixed; there is no per-device navigation editor, and an order or bar size stored by an older version is ignored, not deleted.
 
-Destinations:
+- Desktop and compact widths: a narrow rail with labeled Sessions, Projects and More. It does not expand.
+- Phone: a floating bottom bar with those three labeled destinations, shown at their roots only. A screen's main action (New session, New task, New automation) is a round accent button beside the bar, or in the navigation bar when the bar is hidden.
+- More groups **Activity & review** (Activity, Board), **Automation** (Automations, Tasks, Queue) and **Manage** (Time, Settings, Notifications). Devices, hosts, policies and diagnostics stay under Settings. Activity is the page at `/attention`.
+- [Ask PiFi](overseer.md) has no default entry: no rail item, tab, corner button, palette row or background model call. It is off unless configured. `/ask` and its settings stay addressable, and an enabled instance keeps a row on More, so it is never an invisible running service.
 
-- Ask (Ask PiFi, the overseer; on desktop it sits at the top of the rail, above a divider, apart from the views of your work).
-- Sessions.
-- Board (branches).
-- Attention.
-- Tasks.
-- Queue.
-- Automations.
-- Settings.
-
-Mobile bottom navigation: Sessions, Board, Attention, Ask, More by default; More contains Tasks, Queue, Automations, and Settings. The bar floats over the page as glass and every tab shows its icon and its label. A screen's main action (New session, New task, New automation) is a round accent button at the bottom right beside the bar, or in the nav bar when the bar is hidden. The Ask PiFi quick panel is offered there only when Ask is not in the bar and the screen has no main action of its own. Each tab keeps its place: tapping it returns to the screen it was left on. A device that stored its order before Ask PiFi existed finds it under More. The order of the destinations and which of them the bottom bar shows (one to four, beside More) are set per device, in Settings > This device > Navigation or with Edit on the More page: drag a page by its handle (or move it with the arrow keys); a page dropped into a full bar pushes the bar's last one under More. The desktop rail lists every destination in the same order. When Attention is under More, More shows its count.
-
-Hide bottom navigation while composing with the keyboard; preserve access through Back/header controls.
-
-Persist filters, selected project, pane sizes, and last session per device.
+Each tab keeps its place: tapping it returns to the screen it was left on. Back returns to the list actually left, with its scroll position and filter. Only Sessions and Projects are preloaded. Hide the bottom bar while composing with the keyboard; preserve access through Back and header controls.
 
 Canonical routes:
 
-- `/code/:sessionId`
+- `/code` and `/code/:sessionId`
+- `/projects`, `/projects/:projectId` and `/projects/:projectId/worktrees/:workspaceId`
 - `/board`
 - `/tasks`
 - `/tasks/:taskId`
@@ -381,7 +386,7 @@ Canonical routes:
 - `/automations/activity`
 - `/automations/:automationId`
 
-Interactions can be addressed with a session-route query parameter. Deep links survive authentication and reconnect.
+A request is addressed with `?interaction=` on the session route, and `?tab=` opens supporting material. Deep links survive authentication and reconnect.
 
 ## 11. Desktop coding view
 
@@ -391,106 +396,116 @@ Every surface serves the same five intents. The layout differs by width; the inv
 
 | Intent | Wide | Compact, phone and native | Invariant |
 |---|---|---|---|
-| Find or start work | Global destinations, work list and primary view read as one frame. New and search remain available at the list; with no session to show, the start screen fills the conversation's place. | Sessions list first on phones; compact keeps its list; the New flow and palette. | Filters, custom ordering, launch modes, project, host, profile and policy checks and keyboard paths stay. Selecting never creates a session. |
-| Follow work | The conversation gets the remaining space. Host, branch, control and blocking state are always discoverable; low-frequency actions stay local. | One content surface, no extra global bars. | The same conversation, draft, selection, read semantics and real terminal. |
-| Inspect a result | File, diff, run detail and inspector share one secondary region beside the conversation, which stays readable. Maximize still fills the space. Back and Forward beside the inspector's tabs step through what was shown, apart from the browser's history and the session's. | One secondary view at a time; Back returns to its origin. Phone review and image tools stay. | No duplicate readers that act, no second transcript, no pending request hidden. |
-| Deal with an interruption | Attention keeps its list and reader. A session action opens its exact question and returns. | A full-height reader or sheet in the stack. | Resolve once, select the next pending item, never change scope or send a draft by navigating. |
-| Manage the system | Board, Tasks, Queue, Automations, Time, Ask and Settings keep a page of their own. | Tab customization, More and native pushes. | No action becomes keyboard-only; every earlier deep link still works. |
+| Find or start work | The session list or project list beside what it opens. New and search remain available at the list. | The list first; New session as a sheet; the palette. | One row per session, filters and keyboard paths stay, launch checks the chosen project, host, directory and policy. Selecting never creates a session. |
+| Follow work | The conversation gets the remaining space. Host, branch, control and blocking state are always discoverable; low-frequency actions are under Tools. | One content surface, no extra global bars. | The same conversation, draft, selection, read semantics and real terminal. |
+| Inspect a result | File, diff, run detail and tool views share one secondary region beside the conversation, which stays readable. Maximize still fills the space. Back and Forward step through what was shown, apart from the browser's history and the session's. | One secondary view at a time, as a drawer, sheet or page; Back returns to its origin. Phone review and image tools stay. | No duplicate readers that act, no second transcript, no pending request hidden. |
+| Deal with an interruption | The waiting row and the notification open the session at its exact request; Activity links to the same place. | A full-height reader when the request is long. | Answered in one place, once. Never change scope, pick another request or send a draft by navigating. |
+| Manage the system | Activity, Board, Tasks, Queue, Automations, Time and Settings keep a page of their own under More. | More and native pushes. | No action becomes keyboard-only; every earlier deep link still works. |
 
-Ownership: the coordinator owns sessions, tasks and attention; the web app owns only where things are shown (which view is focused, which document is open), per session and in memory, never in history entries or storage beyond the existing per-device preferences.
+Ownership: the coordinator owns sessions, tasks and attention; the web app owns only where things are shown (which view is focused, which document is open), per session and in memory, never in history entries or storage beyond the existing per-device preferences. Only the conversation in the foreground counts as viewed.
 
 ### Layout
 
 One canvas after the global rail: regions set apart by hairline rules (the splitters), not cards.
 
-1. Navigator: 264 pixels default, resizable 220–360.
-2. Conversation: flexible, minimum 420. Its transcript, request dock and composer share one reading column (52rem with its gutters; the gutters widen from 12 to 32 px once the conversation is wider than 42rem).
-3. Secondary region: the inspector, 380 default, resizable 320–600; collapsible.
+1. Session list: 320 pixels, resizable.
+2. Conversation: flexible.
+3. Secondary region: opened only on intent, one reader beside the conversation when both fit. There is no permanent right bar.
 
-At compact widths, inspector overlays or replaces conversation temporarily; do not compress all three panes into unusable columns.
+Compact widths show the list and the conversation, with supporting material in a drawer. A phone is a stack: list, session, supporting page. Never split when the remaining width cannot fit. There is one composer and one transcript subscription for the foreground session. Resizing, rotating, going back or an interrupted navigation loses no text, attachment, scroll position, selection, file draft or review note.
 
-A file or diff opened from the inspector, the commit view or a transcript link opens beside the conversation when there is room for both (the secondary region widens to the document pane, 360–1200, default 640, and the inspector it came from stays below it until Focus document hides it). Without room (compact, a phone on its side), it takes the conversation's place as a tab beside a Chat (or Terminal) tab (see [Viewer](#viewer)). Document in main pane, in the viewer's tab strip, keeps that older placement on wide screens too. Maximize hides the navigator and inspector, for the session that asked only.
+A file or diff opened from a tool view, the commit view or a transcript link opens beside the conversation when there is room for both (the secondary region widens to the document pane, 360–1200, default 640). Without room (compact, a phone on its side), it takes the conversation's place as a tab beside a Chat (or Terminal) tab (see [Viewer](#viewer)). Document in main pane, in the viewer's tab strip, keeps that older placement on wide screens too. Maximize hides the list and the secondary region, for the session that asked only.
 
 ### Navigator
 
-Each row is one session, including separate sessions on the same branch or on different hosts (see [model.md](model.md)). Rows link to their own conversations; branches without sessions are on the Board, not in this list.
+The Sessions list. At the top: the Sessions title, one menu for host and scope, Search and New session. Below it: **Needs you**, **Working**, **Recent**; a heading with no rows is not drawn. There is no wall of counters.
 
-Desktop and phone share the same session list presentation (see [Session list](#session-list)): status icon, title, compact activity time, identity, state, applicable annotations and badges. Questions and failures appear at every density; Standard adds ordinary reply previews and Comfortable the run location.
+Each session has one row, including separate sessions on one branch or on different hosts (see [model.md](model.md)). Branches without sessions are in Projects and on the Board, not in this list. The overseer session is not listed.
 
-View options choose one **Group by** dimension: None, Project, Host or Status. None has no headings; the others use headings with no nested groups. A heading folds its group (remembered per device); a folded group still shows the open session's row. Status headings are status pills; project headings show the project's avatar. Project headings offer New session; host headings show connectivity and offer Only this as a run-location filter shortcut. Status headings use each session's attention state; the catch-all is Other sessions. All rows share one left edge.
+- A waiting row leads with the **actual question**, not a status word, and underneath says which session, repository, branch and machine. A question or failure shows at every density; ordinary reply previews from Standard up.
+- A session waiting on something only its own terminal can answer says **Local Pi required** with the reason and location. It is not offered a control that pretends to answer.
+- A waiting subagent that can be written to is listed on its own. A read-only subagent's waits belong to its owner, whose conversation has the request. Other children sit one level under the session that started them; subagents are otherwise hidden unless Show subagents is on.
+- **Needs you** orders waiting input before failures before results to review, then sessions another is awaiting, then the oldest outstanding. **Working** is starting or running with nothing outstanding. **Recent** is every other session not archived, unread first. Then the latest activity, then the ID.
+- A disconnected host is a location state, never a completed turn: blocked items stay visible and recover in place.
+- Sessions other runtimes own (session feeds) stay in separate read-only sections with their source, and are never counted as sessions PiFi can control.
 
-**Sort by** is independent of grouping: Recent activity, Newest, Name or Status, with Needs input first unless turned off. Activity is the individual session's activity. Subagents are hidden unless Show subagents is on; then each is a peer row labeled Subagent. Rows show title, textual status, last activity and attention indicator. At Comfortable, rows include reported terminal information and, when not duplicated by a Host heading, host information. A row on an issue's branch shows `#N`; in a tracker's view, a session there only while live shows "No issue". The open session remains visible when excluded by scope or run location, marked with the reason, but not by the Active or Needs input filters, which show only matching sessions; search and the subagent setting still apply. Retained rows do not increase counts, and the empty state appears above them when there are no matches.
+The host filter starts at **All hosts** and the filter in force is shown by name. An empty match offers **Reset filters**; when a hidden host has something waiting, **Show all hosts** says how many. The global badge and notifications are never filtered. The open session stays visible when a filter excludes it, marked with the reason. The menu also shows All sessions, Needs you or Archived (archived sessions are a search of their own, loaded in pages, never mixed into the list), Show subagents, scope editing, and project actions. There are no grouping or sorting choices.
 
-Both surfaces default to None / Recent activity / Active, while honoring independently saved browser preferences. The header offers New session, a native Scope picker with Edit/New/reset items, search, Active / Needs input / Current / Archived with session counts (Archived shows none; it loads pages from the coordinator and searches there), and View options. Desktop keeps a directly focusable search field (including `/`); phone uses tap-to-open search and touch gestures. The command palette stays on Cmd/Ctrl+K. Controls adapt to the navigator's width without duplicating focusable elements.
+Keyboard order, the native app's list and notification links use the same sessions and IDs as this list. Drawing it mounts no transcript and reads no workspace.
 
-Filter by run location is available independently of grouping, with Any location, non-revoked hosts and currently reported terminals on those hosts. A client filter matches sessions running there now, not stopped sessions' remembered locations. A saved client filter with no live matches remains visible and clearable. When set, Run location appears with its own clear action; it combines with scope, search and status filters. Once two filters are set, a single Clear resets them all. Counts reflect matching sessions, not branches; Open latest session needing input targets a matching session. The scope's description is its tooltip; what it contains and where it is shown are in its Edit dialog. Until there is a host and a project, the header holds only the title and New session (disabled, its tooltip says why), and Pi history suggestions are one line under the empty state ("7 repositories found in your Pi history", Review) linking to Settings > Projects, which lists them in full.
+Empty state: "Connect a host" or "Connect GitHub", based on what is missing.
 
-Empty state: "Add a project" and "Connect a host," based on what is missing. With a filter that leaves nothing, the empty state names the filter and offers to clear it; a terminal filter lists only Pi running there now.
+### New session
 
-New session offers **Write a prompt** and **From an issue**. Write a prompt keeps the optional prompt, project, workspace (main checkout by default; New worktree suggests a branch), host, Pi profile and advanced settings. From an issue shows a GitHub repository’s open issues when one repo is selected under All work or a manual project scope. In a source scope, the repository choice only narrows the tracked list. A single-repository scope sets the destination without another selector. Selecting an issue opens its read-only preview; Start session creates or reuses the branch/worktree and opens a session without sending issue text. An optional instruction makes the action Start and send. An existing primary opens instead of creating a duplicate. The selected scope's projects come first. In a GitHub scope, a session that will not stay says so. With a host run-location filter, the host defaults to it when the project has a checkout there and it is online; when the session will run elsewhere, or the filter is a client, the dialog says it will not be listed until the run-location filter is cleared. Show the resulting branch/path above Start session; Cmd/Ctrl+Enter starts. When the chosen workspace already has a session, the primary action is Open session: no new session starts, and a typed prompt waits in that session's composer. "Start another session in this branch" is an explicit checkbox. Do not require a task.
+Every entry point opens one sheet: **Where** (project, host and working directory), **What** (a message, or an issue), **Start**. The base and an editable branch appear only for an explicit **New worktree**; the Pi profile, the model it resolves to and the title are under Options. Opened from a project or worktree, the sheet starts with that location filled in and never moves to another host or checkout on its own.
+
+When the chosen worktree already has a primary session, the default action is **Open session**; "Start another session in this branch" is an explicit choice. Before starting, PiFi checks the project, the host (connected, a tested Pi, terminal sessions enabled), the checkout, the worktree and the branch name, shows the first failed precondition with one way out (Connect host, Prepare checkout, Update PiFi host, Enable terminal sessions) and leaves your message in place. A repeated press cannot start twice, and an unanswered request is retried without making a second worktree.
+
+**From an issue** shows a repository's open issues under All work or a manual project scope, or the tracked list in a source scope. Selecting one opens a read-only preview; Start session creates or reuses the branch and worktree and opens a session without sending issue text. An optional instruction makes the action Start and send.
+
+### Projects
+
+`/projects` lists repositories with their machines and latest activity, searchable by repository, branch and session, filterable by host. A project lists each host's checkout: the main checkout, then linked worktrees, each with its branch (or detached HEAD), Git state, issue, pull request and check state, current session and last activity. The session title opens that conversation; the branch opens the worktree: its sessions (current, others, subagents, archived), changes, files, pull request and why it is still there. A worktree with no session offers **New session here**; a host without a checkout offers to prepare one. A removed worktree says **Worktree no longer available**, with its project and archived sessions, never another checkout at the same path. Destructive cleanup stays behind the confirmations in Settings, and a dirty checkout is never removed by inference.
 
 ### Conversation header
 
-One row: the session title, then runtime status and automation-control state, then branch, host, issue and project as the width allows (what does not fit is in the inspector's Details and in Session info), then the actions.
+The session title, its plain status, and repository, branch and host, once. Actions: **Changes**, **Tools** and the session menu.
 
-Actions:
-
-- Open linked task.
-- Take over / Return to automation.
-- Stop, when running: in the session menu. The composer's round button is the primary Stop.
-- Session menu: rename, archive, primary session of this branch, new session in this branch, pin to a scope, link to issue / unlink from #N (a worktree branch and a not-started issue), native-session information.
+- **Changes** opens the review surface.
+- **Tools** is a searchable list grouped **Running work**, **Project**, **Extensions** and **Session**, drawn from registered views, actions and available features, with no empty entries: family, jobs, subagents, todo, files, tree, history, pull request, MCP, model, context, working directory, extension panels, the terminal and diagnostics.
+- The session menu: rename, archive, stop, take over or return to automation, primary session of this branch, new session in this branch, pin to a scope, link or unlink an issue, open the linked task, session information.
 
 Attach is navigation to this view, not an action that creates a process.
 
 ### Transcript
 
-The transcript reads as a document: your messages, Pi's replies, and one line per tool call.
+The transcript reads as a document: your messages, Pi's replies, and one line per tool call, in a prose column of at most 76 characters; code and diffs use the available width.
 
 Your message is a right-aligned card with its time and actions under it; a long one folds to eight lines behind Show full message. A reply is plain prose with no header.
 
-A tool call is one line: a verb and what it acted on (`Read src/a.ts`, `Edited src/b.ts +12 −3`, `Ran pnpm test`), the tool's own name when PiFi has no verb for it, and `failed` when it failed. Opening the line shows the detail for its kind (a command and its output, an edit as a diff, a written or read file, a search and its results, or any other tool's arguments and output) with the tool's name, status and elapsed time. Pi's built-in tools get verbs too: a codemode script reads `Ran script <first line>` and opens to the script and the tool and model calls it made, with their status, time and cost (live while it runs), then its output; an MCP tool reads as its server and tool (`obsidian search notes`), and `tool_search` and the MCP resource tools as searches and reads. An adapter's tool card shows under its line, open. The host and the tool's adapter can describe the line (contract v2 tool views): an edit shows its real diff with line numbers, a failed command its exit code, and a plugin's tool its own verb, counts and detail; an adapter can also hide a line that something else on screen stands for.
+Your messages and final answers stay visible; the reasoning and tool work between them is one expandable summary per turn, and live activity is one line. A question, a failure, an artifact or an active handoff is never folded away. Settings > This device > Tool activity chooses how much unfolds (Detailed, Normal or Summary).
+
+A tool call is one line: a verb and what it acted on (`Read src/a.ts`, `Edited src/b.ts +12 −3`, `Ran pnpm test`), the tool's own name when PiFi has no verb for it, and `failed` when it failed. Opening the line shows the detail for its kind (a command and its output, an edit as a diff, a written or read file, a search and its results, or any other tool's arguments and output) with the tool's name, status and elapsed time; the complete raw evidence stays inspectable. Pi's built-in tools get verbs too: a codemode script reads `Ran script <first line>` and opens to the script and the tool and model calls it made; an MCP tool reads as its server and tool, and `tool_search` and the MCP resource tools as searches and reads. An adapter's tool card shows under its line, open. The host and the tool's adapter can describe the line (contract v2 tool views), and an adapter can hide a line that something else on screen stands for. A question and its tool call are never both drawn.
 
 Images Pi sees or is sent show in the transcript. A single sent image fills the message width; multiple sent images form a two-column gallery. Tool images stack at the conversation column width, and a tool call with images stays out of the turn's fold. Images keep their aspect ratio and tall screenshots scroll with the conversation. Small graphics (at most 160 pixels on each side) aren't enlarged. Clicking an image opens it in the viewer.
 
-A finished turn folds its tool calls, thinking and interim text into one line (`Worked for 2m 14s · edited 2 files · ran 3 commands · 1 failed`); the final reply stays outside the fold. While Pi runs, a `Working…` line with the elapsed time ends the transcript. Settings > This device > Tool activity chooses Detailed (nothing folds), Normal, or Summary (a running turn folds too).
+Maintain scroll position when the user reads history. Show "Jump to latest" with unseen-event count; do not pull the viewport downward. Copy, quotes, rich output, jump-to-entry and privacy masking stay.
 
-Maintain scroll position when the user reads history. Show "Jump to latest" with unseen-event count; do not pull the viewport downward.
-
-A pending question, approval or plan answer is not in the transcript: it is docked above the composer. A plan awaiting approval keeps its text in the transcript and its answers in the dock. Once answered, the transcript shows one line where it was asked: the question and the answer. When the dialog's adapter says it is a question and the host knows its tool call, that call's line is not drawn; an approval keeps the line of the call it approves. At full size the dock shows the whole plan, with its outline and answers, in place of the transcript.
+A settled question shows its outcome and who answered. A current one in history is a link to its single live surface.
 
 Subagents appear as linked rows/cards with status. Opening one uses the same session interface where supported.
 
+### Requests
+
+A new actionable request replaces the idle composer, on every width. **View conversation** minimizes it to a single **Respond** strip with its title, not a second live card. A short confirmation stays inline; a long request or a plan uses the full reader with its actions pinned above the safe area and keyboard. Cancel is distinct from minimizing. Several waiting requests show `1 of N` with a chooser.
+
+A notification targets its exact request once per navigation, ahead of a remembered tab, document or terminal, after the state has loaded. A request that is gone says **This request is no longer waiting**, with **View current request**; PiFi never selects a different approval for you. An answer from elsewhere, or a follow-up request, does not inherit focus on an approval button.
+
+Drafts are kept per request and revision, checked again by the server, locked while sending, kept after a transient failure and removed once resolution is confirmed. If delivery cannot be confirmed, PiFi says so and reloads the live requests before allowing another submission. With a question waiting, the number keys 1 to 9 pick an option when focus is not in a text field; an approval never takes keys. Terminal-only third-party interface states that it needs the local Pi; it is not presented as answerable by messaging or aborting.
+
 ### Composer
 
-One card with one row of controls under the draft: a `+` menu (images, commands, and on a phone the camera and dictation), dictation on desktop, the model and effort pills where the host supports them, a context ring, and one round button.
+At rest: an attachment button, an expanding text field and one **Send** button. While Pi works: a visible choice between **Steer** and **Queue** that names the current action, and a separate Stop. Unsupported steering is never offered. Settings > This device > While Pi is working chooses the default: Queue (Pi reads the message when the turn ends) or Steer (delivered between tool calls). Cmd/Ctrl+Enter does the other. Queued messages are listed above the input, steering first, with Edit queue where the host supports it.
 
-The round button sends when Pi is idle. While Pi works it is Stop when the draft is empty, and Send with a small Stop beside it when there is a draft. Settings > This device > While Pi is working chooses what Send does then: Queue (the default: Pi reads the message when the turn ends) or Steer (delivered between tool calls, only when the runtime supports it). Cmd/Ctrl+Enter, or the `+` menu, does the other. Unsupported steering is never offered.
+Desktop Enter sends; Shift+Enter adds a newline. Allow configuration. Commands, completion, dictation and Vim editing keep working.
 
-Desktop Enter sends; Shift+Enter adds a newline. Allow configuration.
+Trackers sit behind one activity summary, and an active warning appears once. A suggested next message from Pi fills an empty draft. Reconnecting, read-only, policy, takeover, stopped and incompatible states say what is true and offer the valid action, not a row of disabled buttons; the current control owner is honored before every action. Sending clears only the draft that was submitted: text typed while it sends survives.
 
-The context ring shows how full the context is and opens the context tokens, the session's tokens and cost, the subscription limits and Compact now.
+Model and effort, context (tokens, cost, subscription limits, Compact now) and MCP are under Tools. MCP shows each server as connected with its tool count, connecting, not connected (with Pi's reason, such as Needs sign-in) or disabled, with its tools; Reconnect shows Pi's answer. Sign in works in every session: the host runs Pi's `/mcp login` in a helper Pi on the same machine, the web opens the sign-in page, and you finish by pasting the 127.0.0.1 address the browser lands on (or by signing in on that computer).
 
-When Pi's built-in MCP has servers, an MCP chip (`MCP 3/4`, amber when one is not connected) sits beside the context ring in the status footer. It opens each server as connected with its tool count, connecting, not connected (with Pi's reason, such as Needs sign-in) or disabled, with each server's tools. Reconnect shows Pi's answer on the row. Sign in works in every session: the host runs Pi's `/mcp login` in a helper Pi on the same machine, the web opens the sign-in page, and you finish by pasting the 127.0.0.1 address the browser lands on (or by signing in on that computer). The server then reconnects in the session. The Inspector shows the same view as its MCP tab. Nothing shows while Pi is stopped.
+### Changes and Tools
 
-Above the card, top to bottom: the pending question (Needs input) with its form or answers, one at a time with a pager when several wait; a tracker row with a Changes pill (the count of uncommitted files when there are any; it opens Changes) the adapters' trackers (a title with its count, current step and a status mark; each opens its detail), the Status tracker for statuses no adapter presents, and the adapters' pills (each opens its panel); and the queued messages, steering first, with Edit queue to take them back into the draft where the host supports it. With a question in the dock, the number keys 1 to 9 pick an option when focus is not in a text field; an approval never takes keys. A suggested next message from Pi is a chip in the card that fills an empty draft. On a phone, while a question waits and the draft is empty, the card, tracker row and footer give way to one Message Pi row (with Stop while Pi runs); tapping it brings the composer back. A full-size dock does the same on every screen.
+Both open in the secondary region, a drawer or a page, only when asked. `?tab=changes`, `?tab=pr` and the earlier tab aliases still open the matching view. No Git or pull request polling runs for a view that is not open.
 
-Show takeover state clearly.
+Changes: changed-file list, added/deleted counts and refresh state; the diff against the base branch with the branch's commits, or one commit or only uncommitted work; a file opens its diff in the viewer. Review comments are collected under the list and sent together; never send each one immediately.
 
-### Inspector
-
-Tabs:
-
-- Changes: the diff against the base branch, with the branch's commits; pick one commit or only uncommitted work to narrow it.
-- Files.
-- Details.
-- PR, when the branch has one.
-- One tab per adapter panel placed in the inspector.
-
-Changes: changed-file list, added/deleted counts and refresh state; a file opens its diff in the viewer. Review comments are collected under the list.
-
-Files: a tree with a go-to-file filter and change markers; a file opens in the viewer. Read-only.
+Files: a tree with a go-to-file filter and change markers; a file opens in the viewer, and editing keeps its version check and drafts.
 
 History: a commit's changed files open their diff in the viewer.
+
+Pull request: one state pill, the title and branch, review and merge readiness while open, checks with a bar by outcome, review threads, and actions only where they apply.
+
+Details (objective, criteria, dependencies, limits, run history, takeover) and extension panels are flat sections divided by rules. An extension panel fills its view without a frame; a long or repeated list of choices shows as a list, and output has a live marker and Copy. An Extensions line opens the adapter compatibility diagnostics (loaded when opened; `?tab=extensions` opens it). A plugin adds its controls under Tools and in command search, never a new permanent section of the app. A plugin view that fails keeps the generic view and its diagnostics.
 
 ### Viewer
 
@@ -502,41 +517,27 @@ An image opens in a kept viewer tab beside the others (never in the preview tab)
 
 A diff shows syntax highlighting, the changed words of a changed line emphasized, and unified or side-by-side layout (side by side from 900 px of viewer width, remembered per device). For all changes and uncommitted work, the unchanged lines between hunks open on request from the file as it is now, and a line is clicked to add a review comment, shown under the line; a commit's diff is read-only. `]` and `[` (or Next file and Previous file) step through the scope's files. Collected comments are sent together from the bar under the diff, never one at a time.
 
-Details: objective, criteria, dependencies, limits, run history, takeover controls; then the extensions' own panels, and an Extensions line that opens the adapter compatibility diagnostics (loaded when opened; `?tab=extensions` opens it).
-
-Details, PR and extension panels share the task drawer's layout: flat sections divided by rules and an icon property grid. The PR tab leads with one state pill, the title and branch, then review and merge readiness while the PR is open, checks with a bar by outcome, review threads, and actions only where they apply. An extension panel fills its tab without a frame; a long or repeated list of choices shows as a list; output has a live marker and Copy.
-
 Review comments can be collected and sent as one follow-up. Do not silently send each comment immediately.
 
 ## 12. Mobile coding view
 
 ### Layout
 
-One primary surface at a time. No miniature desktop sidebars.
+One primary surface at a time: the list, then the session, then a supporting page. No miniature desktop sidebars.
 
-The chat fills the screen under a navigation bar, and the tab bar steps aside. The bar has:
-
-- Back to the session list (Back to chat, marked when a question is waiting, from a panel).
-- The session title (tap for the session's facts), with its status and project under it.
-- A More actions menu, which also opens the Terminal and shares a link to the session.
-
-Under the bar, a switcher is always visible: Chat, Changes (with the changed-file count), PR (when the branch has one), Details, and Sessions (when the session started or was started by others). Swiping sideways moves between them. It steps aside for the Terminal and while the keyboard is up for the composer. Opening a panel or the Terminal is a history entry, so Back returns to the chat; a `?tab=` link opens a panel directly.
+The chat fills the screen under a navigation bar, and the tab bar steps aside. The bar has Back to the session list, the session title with its status and place, **Changes**, **Tools** and the session menu (which also opens the Terminal and shares a link). Changes and tool views are pages or sheets of their own, each a history entry, so Back returns to the chat where it was; a `?tab=` link opens one directly.
 
 ### Chat
 
-Same authoritative transcript and interactions as desktop.
+The same authoritative transcript, composer and requests as desktop.
 
 A tool line opens its detail in a sheet, with the full output.
 
 On a touch screen an image opens full screen, in portrait or landscape: pinch or double-tap to zoom, a tap hides or shows its controls, and Back closes it. Turning the phone keeps it open: a fitted image fits again, a zoomed one keeps the same spot in the middle. The image turns with the phone even when the system's rotation lock is on, through the motion sensor (on iOS after a one-time Turn with phone), and Rotate turns it a quarter at a time by hand.
 
-Composer remains above the keyboard, grows to approximately one-third of viewport height, then scrolls internally.
+Composer remains above the keyboard, grows to approximately one-third of viewport height, then scrolls internally. Mobile Return inserts a newline; use an explicit Send button. Dragging the transcript down dismisses the keyboard. The attachment button offers photos and the camera.
 
-Mobile Return inserts a newline; use an explicit Send button. On a phone the composer is the same two-row card as everywhere: the text across its full width on top, then a row of Attach, Commands and dictation on the left and Queue or Steer, Stop and Send on the right, with the model, context and place row under the card. Dragging the transcript down dismisses the keyboard.
-
-Photos, the camera, dictation and commands are in the `+` menu.
-
-A pending question is docked above the composer with visible submit and cancel. The dock has three sizes: folded to its title, half (it scrolls inside the dock past 45% of the screen height) and full, where it replaces the transcript. A plan or a long document opens full, as does any dialog whose adapter asks (`display: "full"`); others open half. Its title folds and unfolds it, Full screen switches to and from full, and on a phone dragging its header moves between sizes. It folds to its title while you type a message. The submit row stays pinned while the question scrolls. A question longer than 160 characters shows three lines with Show more, and in the half dock an option's description shows two lines until it is chosen. A form with several questions shows one at a time, with numbered step chips. Multi-select must not require entering comma-separated numbers when an adapter supplies structured options.
+A pending request takes the composer's place with visible submit and cancel, or folds to the Respond strip. A plan or a long document opens in the full reader. The submit row stays pinned while the request scrolls. A form with several questions shows one at a time, with numbered step chips. Multi-select must not require entering comma-separated numbers when an adapter supplies structured options.
 
 ### Changes
 
@@ -552,21 +553,21 @@ Use unified diff on mobile. Horizontal scrolling is confined to code blocks, not
 
 ### Details
 
-Task criteria, host/workspace, subagents, limits, automation state, extension panels, and an Extensions line that opens the adapter diagnostics.
+Task criteria, host/workspace, subagents, limits, automation state, extension panels, and an Extensions line that opens the adapter diagnostics, reached from Tools.
 
-On a phone Details is a grouped list: the session's facts, its options as switches (the toggles that are in the overflow menu on a desktop), and its actions as rows (Session info, then Take over, Return to automation and Stop as separate labeled actions, Stop in the danger color).
+On a phone Details is a grouped list: the session's facts, its options as switches, and its actions as rows (Session info, then Take over, Return to automation and Stop as separate labeled actions, Stop in the danger color).
 
 When a plugin panel is not mobile-compatible, show its fallback and exact limitation; never a blank panel.
 
 ### Session list
 
-The same grouping, sorting, rows, controls and filters as the desktop navigator adapt to the available width; fresh defaults are None / Recent activity / Active. Saved phone and desktop preferences remain independent. Search opens on tap on the phone; desktop keeps a directly focusable field. Run location and Clear appear only when applicable.
+The same list as desktop (see [Navigator](#navigator)): the same groups, rows, order, host filter and search. Search opens on tap on the phone; desktop keeps a directly focusable field.
 
-Each session has its own row, with a status icon, up to two lines of title, project, branch, issue and state as applicable, and a compact activity time. Optional headings use only the selected grouping; there are no day sections or nested rows. Scope exceptions and adapter badges appear only when present; pending questions and failures show their preview by default. Standard density adds the latest reply; Comfortable shows it on two lines and adds the run location and the issue title.
+Each session has its own row with a status icon, up to two lines of title (the question itself while it waits), its repository, branch and machine, and a compact activity time, as a flat row. There are no day sections.
 
-The phone's list is a large-title screen: the title is the scope picker, Search and View options are in the navigation bar, the filters are a row of chips under the title, and New session is the round button beside the tab bar. Group headings take the color of their status. The list stays mounted under an open session, so Back returns to the same scroll position and search.
+The list is a large-title screen with New session as the round button beside the tab bar. It stays mounted under an open session, so Back returns to the same scroll position, filter and search.
 
-Start a new session from mobile using the same creation fields as desktop in a full-height sheet.
+New session uses the same sheet as desktop, at full height.
 
 ## 12a. Board (branches)
 
@@ -690,21 +691,21 @@ A board notification links directly to task detail or its pending interaction, n
 
 ### Attention
 
-Grouped by Needs input, Failed, Ready for review.
+The page is called **Activity** and sits under More. It is history and the work that is not a session, not a second place to answer a session.
 
-Each item shows project/task/session, reason, age, and direct action. A pending question is answered in place and looks as it does in a session's dock: its title once, then the form (several questions one at a time). Number keys do not answer here, because several questions share the page.
+Grouped by Needs input, Failed, Ready for review. Each item shows project/task/session, reason, age, and direct action. A live session request is a link to the session at that exact request. A settled one shows its outcome. Dismissal and history, decisions that belong to no session, assessments, task review and automation batches are handled here.
 
-Resolving a question updates the same runtime interaction. Acknowledging a notification does not resolve the underlying task.
+Acknowledging a notification does not resolve the underlying task.
 
 Not filtered by the selected scope; says so while one is selected.
 
-On a phone, Attention is a large-title screen with Open, Dismissed and History as a segmented control under the title, group headings in the color of their kind, and rows of up to two lines: swipe right to open the session, left to clear or dismiss. In the iOS app the list is native and an item opens as a web screen.
+On a phone, Activity is a large-title screen with Open, Dismissed and History as a segmented control under the title, group headings in the color of their kind, and rows of up to two lines: swipe right to open the session, left to clear or dismiss. It uses the same attention facts as Sessions, the badges and notifications; there is no second unread store.
 
 ### Ask PiFi
 
-Ask PiFi is the overseer session: one Pi session with no project that reads all of PiFi and acts only through PiFi. See [overseer.md](overseer.md).
+Ask PiFi is the overseer session: one Pi session with no project that reads all of PiFi and acts only through PiFi. It is optional and off for an installation that has not turned it on. An existing configuration, its history and its wake settings are kept. See [overseer.md](overseer.md).
 
-`/ask` shows its conversation with live chips: a link to a session or task renders as a chip with that entity's current state from PiFi, not the overseer's words. The side pane (a sheet behind Details on the phone) lists what is in play, its pending approvals (also in Attention), what wakes it, its standing instructions, its host, today's cost and wakes, and earlier conversations. New conversation starts a fresh Pi session. It never appears among sessions or on the Board; a session it started shows "Started from Ask PiFi", and a task it created "Created from Ask PiFi". In the command palette, `?` followed by a question asks it, with the current session or task attached as context ("Ask PiFi without context" leaves it out), and the answer shows in the palette, where it was asked: the reply streams with live chips, then offers rows to open what it mentions, review its approvals, ask a follow-up (Tab) or continue in Ask PiFi (Cmd+Enter). Any search that is not a `?` question ends with a row that asks it of Ask PiFi. Reading it, on its page or in the palette, clears its dot; its replies never send push notifications. On Board, Attention, Tasks, Queue and Automations a small Ask PiFi pill sits in the bottom-right corner (on a phone beside the tab bar, where Ask is not in the bar and the screen has no main action of its own); it opens a compact panel with the latest exchange, questions that fit the page and a composer. `?` alone in the palette suggests questions for the current page, and "New Ask PiFi conversation" starts a fresh one. Settings › Ask PiFi turns it on and chooses its host, profile, wake events and standing instructions.
+It is not advertised: no rail item, tab, corner panel or command palette row, and searching never calls a model (the palette searches, jumps and runs actions, and otherwise says **No results**). While it is enabled, More keeps a row to its settings. `/ask` still shows its conversation with live chips: a link to a session or task renders with that entity's current state from PiFi, not the overseer's words. The side pane (a sheet behind Details on the phone) lists what is in play, its pending approvals (also in Activity), what wakes it, its standing instructions, its host, today's cost and wakes, and earlier conversations. It never appears among sessions or on the Board; a session it started shows "Started from Ask PiFi", and a task it created "Created from Ask PiFi". Its replies never send push notifications. Settings › Ask PiFi turns it on and chooses its host, profile, wake events and standing instructions.
 
 ### Queue
 
@@ -754,6 +755,8 @@ Attention state is authoritative; OS notifications are projections. See [notific
 
 One stable notification identity per session, updated in place and cleared when nothing is waiting on the owner (a question, a failure, a review, a finished turn, an expiring prompt cache). The most urgent wait is the one shown.
 
+A tap opens the exact actionable request, from a cold start, a running app or through sign-in; only same-origin app paths are opened. A tap on an older notification shows that request's outcome, not the next approval. Opening one session of a family does not mark the others read, and a question still waiting stays actionable after it is opened.
+
 Content: project and session, the kind of wait, the question or the first line of the last reply, exact deep link, and, as the app icon badge, a count of sessions that need a look (needs input, failed, or finished and unread; never running).
 
 Routing:
@@ -769,7 +772,9 @@ A held notification is delivered when presence changes, with one timer for the m
 
 A notification that ends never alerts and never reads "Seen" or "Resolved": a device with PiFi running closes it over its socket (`notifications.close`), and elsewhere it is silently replaced in place by the session's name and last words (every push must show something). Document platform limitations rather than promising guaranteed cross-device clearing.
 
-Quiet hours and previews are the operating system's (Focus, notification previews), not PiFi's. Support the away time, permission status, and a test notification.
+Quiet hours and previews are the operating system's (Focus, notification previews), not PiFi's.
+
+More has one **Notifications** entry that states this device's real condition: Install on Home Screen, Enable notifications, Blocked in system settings, Reconnect notifications, or On. Setup explains the away delay, offers a test and shows which device is subscribed. Never ask for permission on boot. A granted subscription is checked again on return to the foreground and after recovery, without registering duplicates. A delivery the push service accepted is not proof the notification was seen.
 
 ## 17. Security, pairing, and reliability
 
@@ -835,6 +840,8 @@ Browser tests cover all four primary views at specified sizes:
 - Mobile coding.
 - Desktop board.
 - Mobile board.
+
+The daily loop is verified on a real stack with a terminal session: a notification link opens the correct request, approve and block continue Pi, a stale link after another device answered cannot approve a successor, an existing worktree opens without creating anything, an explicit start on another host, search, a review comment on a real edit, rotation with a draft, and a reconnect with a question waiting.
 
 Verify keyboard-only use, no accidental full-page horizontal overflow, mobile keyboard behavior, draft persistence, deep links, and notification routing.
 

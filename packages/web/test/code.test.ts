@@ -1775,7 +1775,7 @@ describe("foldTimeline", () => {
     expect(work.startAt).toBe(at);
   });
 
-  it("summary folds the open turn into a live work entry and keeps the trailing reply", () => {
+  it("folds the open turn into a live work entry and keeps the trailing reply", () => {
     const items = [
       user("u1", 1),
       assistant("m1", 2, "looking"),
@@ -1784,8 +1784,9 @@ describe("foldTimeline", () => {
       tool("b", 5, "bash", "running"),
       assistant("r1", 6, "so far"),
     ];
-    expect(keys(fold(items, true, "normal"))).toEqual(["u1", "m1", "a", "t1", "b", "r1"]);
-    const out = fold(items, true, "summary");
+    expect(keys(fold(items, true, "detailed"))).toEqual(["u1", "m1", "a", "t1", "b", "r1"]);
+    expect(keys(fold(items, true, "summary"))).toEqual(["u1", "work", "r1"]);
+    const out = fold(items, true);
     expect(keys(out)).toEqual(["u1", "work", "r1"]);
     const work = out[1];
     if (work?.type !== "work") throw new Error("expected work");
@@ -1795,7 +1796,7 @@ describe("foldTimeline", () => {
     expect(work.summary.commands).toBe(2);
   });
 
-  it("summary leaves an open turn without tools unfolded", () => {
+  it("leaves an open turn without tools unfolded", () => {
     const items = [user("u1", 1), thinking("t1", 2), assistant("r1", 3, "hi")];
     expect(keys(fold(items, true, "summary"))).toEqual(["u1", "t1", "r1"]);
   });
@@ -1818,19 +1819,30 @@ describe("foldTimeline", () => {
     ]);
   });
 
-  it("leaves the last turn open when busy, streaming or running a tool", () => {
+  it("counts the last turn as live when busy, streaming or running a tool", () => {
     const items = [user("u1", 1), tool("a", 2), assistant("r1", 3, "x")];
-    expect(fold(items, true).some((e) => e.type === "work")).toBe(false);
-    expect(fold(items, false).some((e) => e.type === "work")).toBe(true);
-    expect(
-      fold([user("u1", 1), tool("a", 2, "bash", "running")]).some((e) => e.type === "work"),
-    ).toBe(false);
+    const live = (out: FoldedEntry[]) => out.find((e) => e.type === "work")?.live;
+    expect(live(fold(items, true))).toBe(true);
+    expect(live(fold(items, false))).toBe(false);
+    expect(live(fold([user("u1", 1), tool("a", 2, "bash", "running")]))).toBe(true);
     const streams = [
       { itemId: "a", text: "", thinking: "", toolArgs: "", toolOutput: "x" },
     ] as unknown as StreamBuffer[];
-    expect(
-      foldTimeline(buildTimeline(items, streams, []), false).some((e) => e.type === "work"),
-    ).toBe(false);
+    expect(live(foldTimeline(buildTimeline(items, streams, []), false))).toBe(true);
+  });
+
+  it("keeps failures and adapter cards out of the one line", () => {
+    const card = tool("card", 4) as TranscriptItem & { kind: "tool" };
+    card.data.card = { t: "text", text: "artifact" };
+    const out = fold([
+      user("u1", 1),
+      tool("a", 2),
+      tool("bad", 3, "bash", "error"),
+      card,
+      tool("b", 5),
+      assistant("r1", 6, "done"),
+    ]);
+    expect(keys(out)).toEqual(["u1", "work", "bad", "card", "r1"]);
   });
 
   it("does not fold a turn without tools", () => {
@@ -1841,13 +1853,13 @@ describe("foldTimeline", () => {
   it("folds turn 0 with no user item, summing tool durations", () => {
     const out = fold([
       tool("a", 1, "bash", "ok", 2000),
-      tool("b", 2, "grep", "error", 3000),
+      tool("b", 2, "grep", "ok", 3000),
       assistant("r", 3, "x"),
     ]);
     const work = out[0];
     if (work?.type !== "work") throw new Error("expected work");
     expect(work.summary.durationMs).toBe(5000);
-    expect(work.summary).toMatchObject({ commands: 1, searches: 1, failed: 1 });
+    expect(work.summary).toMatchObject({ commands: 1, searches: 1 });
   });
 });
 
@@ -2094,7 +2106,7 @@ describe("suggestions and docked interactions", () => {
     expect(currentSuggestion([user("u", 1), system("a", 2, "note", false)])).toBeNull();
   });
 
-  it("transcriptEntries drops what the dock and the composer show", () => {
+  it("transcriptEntries keeps every request and drops what the composer shows", () => {
     const pending = interaction("int_p");
     const entries: TimelineEntry[] = [
       entry(asked("i1", 1, "int_p")),
@@ -2103,11 +2115,7 @@ describe("suggestions and docked interactions", () => {
       entry(system("s2", 4, "plain note", false)),
       { type: "interaction", key: "interaction:int_p", interaction: pending },
     ];
-    expect(transcriptEntries(entries, [pending], () => false).map((e) => e.key)).toEqual([
-      "i2",
-      "s2",
-    ]);
-    expect(transcriptEntries(entries, [pending], () => true).map((e) => e.key)).toEqual([
+    expect(transcriptEntries(entries).map((e) => e.key)).toEqual([
       "i1",
       "i2",
       "s2",

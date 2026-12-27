@@ -25,8 +25,9 @@ import { CodeContext } from "../src/features/code/context";
 import { useDocuments } from "../src/features/code/documents";
 import { FilesTab } from "../src/features/code/Files";
 import type { SessionContext } from "../src/features/code/hooks";
-import { MobileFiles } from "../src/features/code/MobileFiles";
-import { useWorkspaceStore } from "../src/features/code/useWorkspace";
+import { SessionReader } from "../src/features/code/SessionReader";
+import { stepWorkspace, useWorkspace, useWorkspaceStore } from "../src/features/code/useWorkspace";
+import { clearViewState } from "../src/features/code/viewState";
 import { ApiClientError } from "../src/sync/api";
 import { session } from "./fixtures";
 
@@ -85,8 +86,27 @@ beforeEach(() => {
   });
   useDocuments.getState().clear();
   useWorkspaceStore.getState().clear();
+  clearViewState();
 });
 afterEach(cleanup);
+
+describe("listing folders", () => {
+  it("never puts an earlier read over a later one", async () => {
+    const answers: ((v: unknown) => void)[] = [];
+    api.files.mockImplementation(() => new Promise((r) => answers.push(r)));
+    const entry = (name: string) => [{ name, path: name, kind: "file", size: null }];
+    const { rerender } = tab();
+    const elsewhere = { ...ctx, workspace: { ...ctx.workspace!, id: "wsp_2" } };
+    rerender(
+      <CodeContext.Provider value={{ mobile: false, openDocument: open }}>
+        <FilesTab ctx={elsewhere} diff={diff} />
+      </CodeContext.Provider>,
+    );
+    await act(async () => answers[1]!(entry("second.ts")));
+    await act(async () => answers[0]!(entry("first.ts")));
+    expect(screen.getByRole("treeitem").textContent).toContain("second.ts");
+  });
+});
 
 describe("finding a file by name", () => {
   it("matches words in any order and opens at the line on Enter", async () => {
@@ -210,14 +230,42 @@ describe("CodeView with a line to show", () => {
   });
 });
 
-describe("a phone's Files panel", () => {
+/** The list and an open file in the reader's one place, as SessionWorkspace holds them. */
+function Page() {
+  const workspace = useWorkspace("ses_1", ["files"], null, { kind: "inspector", tab: "files" });
+  return (
+    <CodeContext.Provider
+      value={{
+        mobile: true,
+        openDocument: (ref) => useDocuments.getState().open("ses_1", ref),
+      }}
+    >
+      <SessionReader
+        ctx={ctx}
+        frame="page"
+        focus={workspace.state.focus}
+        title="Files"
+        surface="chat"
+        diff={diff}
+        history={{
+          canBack: workspace.canBack,
+          canForward: workspace.canForward,
+          onBack: workspace.back,
+          onForward: workspace.forward,
+        }}
+        onClose={() => {}}
+        setStepsTarget={() => {}}
+      >
+        <FilesTab ctx={ctx} diff={diff} />
+      </SessionReader>
+    </CodeContext.Provider>
+  );
+}
+
+describe("a phone's Files page", () => {
   it("shows a file in the list's place and comes back to the same search", async () => {
     api.search.mockResolvedValue({ lines: [hit("a.ts", 2)], truncated: false });
-    render(
-      <CodeContext.Provider value={{ mobile: true }}>
-        <MobileFiles ctx={ctx} active />
-      </CodeContext.Provider>,
-    );
+    render(<Page />);
     await contents("retry");
     fireEvent.click(await screen.findByRole("button", { name: /^Line 2/ }));
     const viewer = await screen.findByTestId("document-view");
@@ -233,7 +281,7 @@ describe("a phone's Files panel", () => {
     expect(useDocuments.getState().sessions.ses_1!.active).toBeNull();
     const field = screen.getByRole("searchbox", { name: "Search file contents" });
     expect((field as HTMLInputElement).value).toBe("retry");
-    fireEvent.click(screen.getByRole("button", { name: "Back in workspace" }));
+    act(() => void stepWorkspace("ses_1", "back"));
     expect(useDocuments.getState().sessions.ses_1!.active).toBe("file:a.ts");
   });
 });

@@ -1,11 +1,16 @@
-import type { Session } from "@pifi/protocol";
+import { isLiveRuntime, isSuggestionSignal, type Session } from "@pifi/protocol";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSchemeTheme } from "../../app/theme";
 import { Button } from "../../components/ui/Button";
+import { copyText } from "../../components/ui/Copy";
+import { toast } from "../../components/ui/Toast";
 import { cn } from "../../lib/cn";
+import { useConnectionState, useSyncStore } from "../../sync/store";
+import { useComposerOffer } from "./AdapterSlots";
+import { currentSuggestion } from "./model";
 import {
   applyModifiers,
   fitFontSize,
@@ -21,6 +26,21 @@ interface Size {
   owner: boolean;
 }
 
+/** A shell offer accepted from this view, on this connection. */
+interface Accepted {
+  adapterId?: string;
+  accept: string;
+  text: string;
+  /** The signal Pi published for it since: the only one Submit may send. */
+  submit?: string;
+}
+
+/** Signals already sent. Each is good once, also after a reconnect or in a new view. */
+const sentSignals = new Set<string>();
+
+/** Pi's editor may turn a tab into spaces: the accepted text is the same command but for those. */
+const sameCommand = (a: string, b: string) => a.replace(/\s+/g, " ") === b.replace(/\s+/g, " ");
+
 /** Pi's terminal in the browser: output, typing, a key bar for touch screens, size ownership. */
 export function TerminalView({ session }: { session: Session }) {
   const box = useRef<HTMLDivElement>(null);
@@ -33,6 +53,10 @@ export function TerminalView({ session }: { session: Session }) {
   const [ctrl, setCtrl] = useState(false);
   const [alt, setAlt] = useState(false);
   const [closed, setClosed] = useState<string | null>(null);
+  // The host answered on this connection: keys sent now reach Pi.
+  const [attached, setAttached] = useState(false);
+  // A suggestion the user put in Pi's editor from here, still to be submitted.
+  const [accepted, setAccepted] = useState<Accepted | null>(null);
   const [attempt, setAttempt] = useState(0);
   // Pi's TUI draws for a dark background, so the terminal always uses the dark theme.
   const termTheme = useSchemeTheme("dark").terminal ?? {
@@ -68,6 +92,9 @@ export function TerminalView({ session }: { session: Session }) {
     const el = box.current;
     if (!el) return;
     setClosed(null);
+    // Nothing carries over to another connection: nothing is ever sent again for the user.
+    setAttached(false);
+    setAccepted(null);
     const term = new Terminal({
       fontSize: 13,
       scrollback: 5000,
@@ -124,6 +151,7 @@ export function TerminalView({ session }: { session: Session }) {
       } catch {
         return;
       }
+      if (msg.t === "out" || msg.t === "size") setAttached(true);
       if (msg.t === "out" && msg.d) term.write(fromBase64(msg.d));
       else if (msg.t === "size" && msg.cols && msg.rows) {
         applySize({ cols: msg.cols, rows: msg.rows, owner: msg.owner === true });
@@ -139,7 +167,11 @@ export function TerminalView({ session }: { session: Session }) {
       } else if (msg.t === "closed") setClosed(msg.reason ?? "closed");
     };
     ws.onclose = () => setClosed((c) => c ?? "connection lost");
-    const data = term.onData((d) => sendInput(d));
+    const data = term.onData((d) => {
+      // Submitted from the keyboard: there is nothing left for the Submit button to send.
+      if (d.includes("\r")) setAccepted(null);
+      sendInput(d);
+    });
     let timer: ReturnType<typeof setTimeout> | undefined;
     const ro = new ResizeObserver(() => {
       if (sizeRef.current.owner) {
@@ -158,6 +190,7 @@ export function TerminalView({ session }: { session: Session }) {
       ro.disconnect();
       data.dispose();
       ws.onclose = null;
+      ws.onmessage = null;
       ws.close();
       term.dispose();
       termRef.current = null;
@@ -176,6 +209,70 @@ export function TerminalView({ session }: { session: Session }) {
     send({ t: "resize", cols: term.cols, rows: term.rows });
   };
   const keep = (e: React.PointerEvent) => e.preventDefault();
+
+  const items = useSyncStore((s) => s.transcripts[session.id]?.items);
+  const hostName = useSyncStore((s) => s.hosts[session.hostId]?.name) ?? "this session's host";
+  const { offer, dismiss } = useComposerOffer(session, currentSuggestion(items ?? []));
+  const live = useConnectionState() === "live";
+  const usable =
+    !session.readOnly &&
+    session.archivedAt === null &&
+    session.connectivity === "connected" &&
+    isLiveRuntime(session.runtime);
+  const handoff = usable && offer?.command ? offer : null;
+  // The offer is only known to stand while this app hears from the coordinator.
+  const writable = usable && live && attached && closed === null;
+  const armed = !!accepted?.submit && accepted.submit === handoff?.submit;
+  useEffect(() => {
+    if (!accepted) return;
+    if (!writable) setAccepted(null);
+    else if (accepted.submit) {
+      // Submitted, edited or replaced: that step is over.
+      if (offer?.submit !== accepted.submit) setAccepted(null);
+    } else if (offer?.submit) {
+      const same = offer.adapterId === accepted.adapterId && sameCommand(offer.text, accepted.text);
+      setAccepted(same ? { ...accepted, submit: offer.submit } : null);
+    } else if (offer?.accept && offer.accept !== accepted.accept) setAccepted(null);
+    // Otherwise Pi has withdrawn the offer and not yet published what is left to submit.
+  }, [accepted, offer, writable]);
+  // Never leave an armed Submit button around when returning from a different task.
+  useEffect(() => {
+    const disarm = () => setAccepted(null);
+    document.addEventListener("visibilitychange", disarm);
+    window.addEventListener("blur", disarm);
+    return () => {
+      document.removeEventListener("visibilitychange", disarm);
+      window.removeEventListener("blur", disarm);
+    };
+  }, []);
+  /**
+   * Send an offer's own signal, because the user pressed its button. Never a key and never the
+   * command's text: Pi's plugin decides whether that step is still open.
+   */
+  const press = (signal: string | undefined): boolean => {
+    if (!isSuggestionSignal(signal) || sentSignals.has(signal)) return false;
+    if (document.visibilityState !== "visible") return false;
+    const ws = wsRef.current;
+    if (!writable || ws?.readyState !== WebSocket.OPEN) {
+      toast.error("The terminal is not connected. Nothing was sent.");
+      return false;
+    }
+    sentSignals.add(signal);
+    send({ t: "in", d: toBase64(signal) });
+    return true;
+  };
+  const acceptSent = !!handoff?.accept && sentSignals.has(handoff.accept);
+  const canAccept = writable && !!handoff?.accept && !acceptSent;
+  const canSubmit = writable && armed && !sentSignals.has(accepted.submit!);
+  const hint = handoff?.submit
+    ? armed
+      ? "Check the command in the terminal, then submit it."
+      : "The command was accepted in Pi's editor. Check it in the terminal and press Enter there."
+    : handoff?.accept
+      ? acceptSent
+        ? "Sent to Pi. If the command is not in its editor, accept it in the terminal."
+        : "Accept puts the command in Pi's editor. Nothing runs until you submit."
+      : "Copy the command, or accept Pi's suggestion in the terminal.";
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col bg-bg" data-testid="terminal-view">
@@ -202,6 +299,68 @@ export function TerminalView({ session }: { session: Session }) {
           </>
         )}
       </div>
+      {handoff?.command && (
+        <section
+          aria-label="Suggested command"
+          data-testid="terminal-handoff"
+          className="flex shrink-0 flex-col gap-2 border-b border-border bg-surface px-3 py-2"
+        >
+          <p className="truncate text-xs text-muted">Suggested command for {hostName}</p>
+          <pre className="max-h-32 overflow-y-auto rounded-md bg-surface-2 px-2.5 py-2 font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">
+            {handoff.command}
+          </pre>
+          <p className="text-xs text-muted">{hint}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            {(handoff.accept || handoff.submit) && (
+              <>
+                <Button
+                  size="sm"
+                  variant={handoff.accept ? "primary" : "secondary"}
+                  disabled={!canAccept}
+                  onPointerDown={keep}
+                  onClick={() => {
+                    const { adapterId, accept, text } = handoff;
+                    if (accept && press(accept)) setAccepted({ adapterId, accept, text });
+                  }}
+                >
+                  Accept draft
+                </Button>
+                <Button
+                  size="sm"
+                  variant={handoff.submit ? "primary" : "secondary"}
+                  disabled={!canSubmit}
+                  onPointerDown={keep}
+                  onClick={() => {
+                    if (!armed || !press(handoff.submit)) return;
+                    setAccepted(null);
+                    dismiss(handoff.key);
+                  }}
+                >
+                  Submit
+                </Button>
+              </>
+            )}
+            <Button
+              size="sm"
+              onPointerDown={keep}
+              onClick={() => void copyText(handoff.command!, "Command copied")}
+            >
+              Copy
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onPointerDown={keep}
+              onClick={() => {
+                setAccepted(null);
+                dismiss(handoff.key);
+              }}
+            >
+              Dismiss
+            </Button>
+          </div>
+        </section>
+      )}
       <div
         ref={box}
         className="min-h-0 min-w-0 flex-1 overflow-hidden p-1"

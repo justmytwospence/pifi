@@ -3,12 +3,14 @@ import { cleanupOutdatedCaches, matchPrecache, precacheAndRoute } from "workbox-
 import { readBadgeRev, writeBadgeRev } from "./badgeRev";
 import {
   afterClick,
+  appPath,
   groupedShow,
   isNewerBadge,
   NOTIFICATION_BADGE,
   NOTIFICATION_ICON,
   parsePushData,
   refreshNotice,
+  SERVER_PATHS,
   serialQueue,
   settledNotice,
   settleInFamily,
@@ -59,8 +61,6 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(self.clients.claim());
 });
 
-const NO_SPA_FALLBACK = /^\/(api|ws|adapter-frames|healthz|readyz)(\/|$)/;
-
 // Network first for navigations; fall back to the precached shell when offline, and when the
 // server answers with an error (a deploy recreating the web container, a proxy without its
 // upstream) so a refresh never lands on a bare 404 or 502 page.
@@ -68,7 +68,7 @@ self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.mode !== "navigate") return;
   const url = new URL(req.url);
-  if (url.origin !== self.location.origin || NO_SPA_FALLBACK.test(url.pathname)) return;
+  if (url.origin !== self.location.origin || SERVER_PATHS.test(url.pathname)) return;
   const shell = async (res?: Response) =>
     (await matchPrecache("/index.html")) ?? res ?? Response.error();
   event.respondWith(
@@ -211,7 +211,7 @@ self.addEventListener("notificationclick", (event) => {
   const clicked = event.notification;
   clicked.close();
   const raw = (clicked.data as { url?: string } | null)?.url ?? "/";
-  const target = new URL(raw, self.location.origin).href;
+  const target = new URL(appPath(raw), self.location.origin).href;
   // A family's collapsed notification stands for other sessions too: they stay in the tray.
   const rest = afterClick({
     title: clicked.title,

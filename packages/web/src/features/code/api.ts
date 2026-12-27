@@ -1,6 +1,7 @@
 import type {
   ActionOutcome,
   CommandView,
+  DevicePrompt,
   DiffResult,
   FileEntry,
   GitHubLogs,
@@ -122,6 +123,13 @@ export const codeApi = {
     }),
   mcpSignInCancel: (id: string, server: string, flowId: string) =>
     apiDelete<McpSignIn>(`${s(id)}/mcp/signin/${flowId}?server=${encodeURIComponent(server)}`),
+  /** The private code of a pending device sign-in: hold it on screen only. */
+  devicePrompt: (id: string, interactionId: string, revision: number, signal?: AbortSignal) =>
+    apiGet<DevicePrompt | null>(
+      `${s(id)}/interactions/${encodeURIComponent(interactionId)}/device-prompt`,
+      { revision },
+      signal,
+    ),
   tree: (id: string) => apiGet<{ rows: TreeRow[] }>(`${s(id)}/tree`),
   branch: (id: string, entryId: string | null, fork: boolean) =>
     apiPost<{ session: Session | null; prefill: string | null }>(`${s(id)}/branch`, {

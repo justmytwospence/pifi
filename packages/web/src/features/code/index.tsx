@@ -1,45 +1,42 @@
 import { useEffect } from "react";
-import { Navigate, useLocation, useNavigationType, useParams, useSearchParams } from "react-router";
-import { useBreakpoint } from "../../app/useBreakpoint";
+import { useLocation, useNavigationType, useParams, useSearchParams } from "react-router";
+import { useFrame } from "../../app/stack/StackHost";
 import { usePrefs } from "../../prefs";
 import { useViewingSession } from "../../presence";
 import { useSession, useSyncStore } from "../../sync/store";
 import { recordVisit } from "../keymap/navState";
 import { AdapterCommandDialog } from "./AdapterCommandDialog";
-import { CodeDesktop, CodeMobile } from "./CodeLayouts";
+import { CodeLayout } from "./CodeLayouts";
 import type { InspectorTab } from "./context";
 import { useSessionLookup } from "./hooks";
 import { useImageRoute } from "./imageRoute";
 import { isBuiltinInspectorTab } from "./inspectorTabs";
+import { navigationKey } from "./sessionLayout";
 import { ImageLightbox } from "./TranscriptImages";
 import { useAdapterCommands } from "./useAdapterCommands";
 
 /**
- * Code view: `/code` and `/code/:sessionId` (`?interaction=<id>` scrolls to and
- * highlights that question). Desktop >= 1200 has three panes; compact
- * 768-1199 has navigator + conversation with the inspector in a drawer; mobile
- * shows one surface at a time.
+ * Sessions: `/code` and `/code/:sessionId`. `?interaction=<id>` opens that exact request and
+ * `?tab=<view>` one of the session's views, each once per navigation. `/code` alone is the list:
+ * no session is opened, and so none marked read, without being picked.
  */
 export default function CodeView() {
   const { sessionId: rawId } = useParams();
   const sessionId = rawId ?? null;
   const [params] = useSearchParams();
-  const focusInteractionId = params.get("interaction");
   const tabParam = params.get("tab");
   const requestedTab: InspectorTab | null =
     tabParam && isBuiltinInspectorTab(tabParam) ? tabParam : null;
-  // Each navigation (e.g. "Review changes" again) re-applies the requested tab.
-  const { key: requestKey, state } = useLocation();
-  const bp = useBreakpoint();
+  const location = useLocation();
+  const { top } = useFrame();
   const hydrated = useSyncStore((s) => s.hydrated);
   const session = useSession(sessionId);
   const lookup = useSessionLookup(sessionId, session, hydrated);
-  const lastSessionId = usePrefs((s) => s.lastSessionId);
-  const lastSession = useSession(lastSessionId);
   const setPref = usePrefs((s) => s.set);
 
   const imageRoute = useImageRoute();
-  useViewingSession(session ? session.id : null);
+  // Only the conversation in front counts as seen, not one a phone keeps under another screen.
+  useViewingSession(session && top ? session.id : null);
   const adapterCommands = useAdapterCommands(session?.id ?? null);
 
   useEffect(() => {
@@ -51,34 +48,24 @@ export default function CodeView() {
   const shownId = session?.id;
   const navigationType = useNavigationType();
   useEffect(() => {
-    if (shownId) recordVisit(shownId, navigationType, requestKey);
-  }, [shownId, navigationType, requestKey]);
+    if (shownId) recordVisit(shownId, navigationType, location.key);
+  }, [shownId, navigationType, location.key]);
 
-  // Desktop and compact reopen the last session; mobile keeps the list at /code.
-  if (!sessionId && bp !== "mobile" && hydrated && lastSession && lastSession.archivedAt === null) {
-    // A palette/shortcut launcher request must survive reopening the last session.
-    const launcherState =
-      state && typeof state === "object" && "newSession" in state ? state : null;
-    return (
-      <Navigate to={`/code/${encodeURIComponent(lastSession.id)}`} replace state={launcherState} />
-    );
-  }
-
-  const props = {
-    session,
-    sessionId,
-    hydrated: hydrated && lookup.state !== "loading",
-    loadError: lookup.state === "error" ? lookup.error : null,
-    focusInteractionId,
-    tabRequest: requestedTab ? { tab: requestedTab, key: requestKey } : null,
-  };
   return (
     <>
-      {bp === "mobile" ? (
-        <CodeMobile {...props} />
-      ) : (
-        <CodeDesktop {...props} compact={bp === "compact"} />
-      )}
+      <CodeLayout
+        session={session}
+        sessionId={sessionId}
+        hydrated={hydrated && lookup.state !== "loading"}
+        loadError={lookup.state === "error" ? lookup.error : null}
+        focusInteractionId={params.get("interaction")}
+        // Each navigation (e.g. "Review changes" again) asks for its tab again.
+        tabRequest={
+          sessionId && requestedTab
+            ? { tab: requestedTab, key: navigationKey(sessionId, location) }
+            : null
+        }
+      />
       {session && (
         <ImageLightbox
           sessionId={session.id}

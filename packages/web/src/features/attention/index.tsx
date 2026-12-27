@@ -18,7 +18,6 @@ import {
   draftKeyOf,
   InteractionCard,
   InteractionDrafts,
-  isDocumentPresentation,
 } from "../../components/intent/InteractionCard";
 import { UNSUPPORTED_FALLBACK_COPY } from "../../components/intent/unsupported";
 import { Button, buttonClasses } from "../../components/ui/Button";
@@ -48,6 +47,7 @@ import { errorMessage } from "../../sync/api";
 import { useOpenAttention, useSyncStore } from "../../sync/store";
 import { type BatchState, refreshBatches, useBatch, useBatches } from "../automations/useBatches";
 import { dismissAttentionItem } from "../code/SessionActions";
+import { answerSessionId } from "../code/sessionHome";
 import { DecisionCard } from "../decisions/DecisionCard";
 import { isSnoozed, useOpenDecisions } from "../decisions/useDecisions";
 import { useFamilies } from "../families/useFamilies";
@@ -455,7 +455,7 @@ function AttentionPage() {
   const header = (
     <PageHeader
       className="safe-pt-1.5"
-      title={<h1 className={cn(TITLE, "min-w-0 flex-1")}>Attention</h1>}
+      title={<h1 className={cn(TITLE, "min-w-0 flex-1")}>Activity</h1>}
     >
       <ChipTabs
         label="Show"
@@ -686,7 +686,7 @@ function AttentionPage() {
     return (
       <Screen
         largeTitle
-        title="Attention"
+        title="Activity"
         subheader={
           <div className="px-screen pb-2">
             <SegmentedControl
@@ -1364,6 +1364,10 @@ export function AttentionRow({
   const task = useSyncStore((s) => (item.taskId ? s.tasks[item.taskId] : undefined));
   const session = useSyncStore((s) => (item.sessionId ? s.sessions[item.sessionId] : undefined));
   const host = useSyncStore((s) => (session ? s.hosts[session.hostId] : undefined));
+  const parent = useSyncStore((s) =>
+    session?.parentSessionId ? s.sessions[session.parentSessionId] : undefined,
+  );
+  const parents = parent ? { [parent.id]: parent } : {};
   const interaction = useSyncStore((s) =>
     item.interactionId ? s.interactions[item.interactionId] : undefined,
   );
@@ -1392,35 +1396,29 @@ export function AttentionRow({
   const pendingReview = item.reason === "ready_for_review" && review?.status === "loading";
   const reviewFailed = item.reason === "ready_for_review" && review?.status === "error";
 
+  // A live request has one answer surface: its session (a read-only subagent's is its owner).
+  const answerId = session
+    ? answerSessionId(session.id, { ...parents, [session.id]: session })
+    : null;
+  const answerHref =
+    answerId && answerId !== item.sessionId ? ROUTES.session(answerId) : sessionHref;
+  const answerLink = answerHref ? (
+    <Link to={answerHref} className={buttonClasses("primary", "sm")}>
+      <ExternalLink aria-hidden className="size-3.5" />
+      Answer in session
+    </Link>
+  ) : null;
+
   let action: React.ReactNode = null;
   switch (item.reason) {
     case "needs_input":
+      // A settled question shows its outcome here; a waiting one is answered in the session.
       action =
-        interaction && interaction.state === "pending" ? (
-          <InteractionCard
-            key={draftKeyOf(interaction)}
-            flush
-            // The row already says Needs input: the question shows as it does in a session's dock.
-            mode={isDocumentPresentation(interaction.presentation) ? "card" : "dock"}
-            keys={false}
-            className="w-full"
-            interaction={interaction}
-            readOnlyReason={
-              hostOffline
-                ? `Host ${host?.name} is offline. You can answer once it reconnects.`
-                : session?.readOnly
-                  ? "This session is read-only."
-                  : null
-            }
-          />
-        ) : interaction ? (
+        interaction && interaction.state !== "pending" ? (
           <InteractionCard key={draftKeyOf(interaction)} flush interaction={interaction} />
-        ) : sessionHref ? (
-          <Link to={sessionHref} className={buttonClasses("primary", "sm")}>
-            <ExternalLink aria-hidden className="size-3.5" />
-            Answer in session
-          </Link>
-        ) : null;
+        ) : (
+          answerLink
+        );
       break;
     case "failed":
       action = item.taskId ? (
@@ -1464,21 +1462,24 @@ export function AttentionRow({
       ) : null;
       break;
     case "unsupported_interaction":
-      action = interaction ? (
-        <InteractionCard
-          key={draftKeyOf(interaction)}
-          interaction={interaction}
-          readOnlyReason={
-            hostOffline
-              ? `Host ${host?.name} is offline. You can choose once it reconnects.`
-              : session?.readOnly
-                ? "This session is read-only."
-                : null
-          }
-        />
-      ) : (
-        <UnsupportedCapability capability="This dialog" reason={UNSUPPORTED_FALLBACK_COPY} />
-      );
+      action =
+        interaction?.state === "pending" ? (
+          answerLink
+        ) : interaction ? (
+          <InteractionCard
+            key={draftKeyOf(interaction)}
+            interaction={interaction}
+            readOnlyReason={
+              hostOffline
+                ? `Host ${host?.name} is offline. You can choose once it reconnects.`
+                : session?.readOnly
+                  ? "This session is read-only."
+                  : null
+            }
+          />
+        ) : (
+          <UnsupportedCapability capability="This dialog" reason={UNSUPPORTED_FALLBACK_COPY} />
+        );
       break;
     case "host_unreachable":
       action = host ? (
@@ -1501,19 +1502,13 @@ export function AttentionRow({
   ].filter(Boolean);
 
   const showsCard =
-    !!interaction && (item.reason === "needs_input" || item.reason === "unsupported_interaction");
+    !!interaction &&
+    interaction.state !== "pending" &&
+    (item.reason === "needs_input" || item.reason === "unsupported_interaction");
 
-  const plan =
-    item.reason === "needs_input" &&
-    interaction?.state === "pending" &&
-    isDocumentPresentation(interaction.presentation);
   return (
     <article
-      aria-label={
-        plan
-          ? `Plan awaiting approval: ${metaText}`
-          : `${ATTENTION_STATUS[item.reason].label}: ${title}`
-      }
+      aria-label={`${ATTENTION_STATUS[item.reason].label}: ${title}`}
       tabIndex={-1}
       className="flex min-w-0 flex-col gap-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
     >

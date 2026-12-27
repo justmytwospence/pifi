@@ -5,14 +5,17 @@ import {
   BellRing,
   CircleSlash,
   type LucideIcon,
+  RefreshCw,
   Send,
   Smartphone,
 } from "lucide-react";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { BACK_STATE } from "../../app/useBackTo";
 import type { Tone } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { Card } from "../../components/ui/Card";
 import { Field, fieldControlProps } from "../../components/ui/Field";
+import { ListRow } from "../../components/ui/List";
 import { Select } from "../../components/ui/Select";
 import { InlineStatus } from "../../components/ui/StatusChip";
 import {
@@ -24,57 +27,111 @@ import {
 } from "../../components/ui/states";
 import { toast } from "../../components/ui/Toast";
 import { isObject, useApiResource } from "../../lib/useResource";
+import { shell } from "../../native/native";
 import {
-  currentSubscription,
-  isIos,
-  isStandalone,
-  type PushPermission,
-  pushPermission,
+  dropDeadSubscription,
+  type NotificationState,
+  needsHomeScreen,
+  notificationState,
+  type PushStatus,
+  refreshPushSubscription,
   sendTestNotification,
   subscribePush,
   unsubscribePush,
 } from "../../push";
 import { ApiClientError, apiPatch, errorMessage } from "../../sync/api";
+import { useSyncStore } from "../../sync/store";
 import { SectionPage } from "./shared";
 
-const PERMISSION: Record<
-  PushPermission,
+const STATES: Record<
+  NotificationState,
   { icon: LucideIcon; label: string; tone: Tone; guidance: string }
 > = {
-  granted: {
+  on: {
     icon: BellRing,
-    label: "Allowed",
+    label: "On",
     tone: "success",
-    guidance: "This device can show PiFi notifications.",
+    guidance: "This device is subscribed. Send a test to see that notifications reach you.",
   },
-  denied: {
-    icon: BellOff,
-    label: "Blocked",
-    tone: "danger",
-    guidance:
-      "Notifications are blocked for this site. Allow them in your browser's site settings (or the system notification settings for the Home Screen app), then reload.",
-  },
-  default: {
+  enable: {
     icon: Bell,
-    label: "Not requested yet",
+    label: "Enable notifications",
     tone: "neutral",
     guidance:
       "Enable notifications to hear about sessions that need input, finished, failed, or are ready for review.",
   },
-  unknown: {
-    icon: Bell,
-    label: "Unknown",
-    tone: "neutral",
-    guidance: "The browser did not report a permission state. Try enabling notifications.",
+  reconnect: {
+    icon: RefreshCw,
+    label: "Reconnect notifications",
+    tone: "warning",
+    guidance:
+      "Notifications are allowed here, but PiFi has no working subscription for this device. Reconnect to register it.",
+  },
+  blocked: {
+    icon: BellOff,
+    label: "Blocked in system settings",
+    tone: "danger",
+    guidance:
+      "Allow notifications for this site in your browser's site settings (or the system notification settings for the Home Screen app), then come back.",
+  },
+  install: {
+    icon: Smartphone,
+    label: "Install on Home Screen",
+    tone: "warning",
+    guidance: "On iPhone and iPad, only the Home Screen app can be notified.",
   },
   unsupported: {
     icon: CircleSlash,
-    label: "Not supported",
+    label: "Not supported here",
     tone: "warning",
-    guidance:
-      "This browser cannot receive web push here. On iPhone and iPad, add PiFi to the Home Screen first.",
+    guidance: "This browser cannot receive web push here.",
   },
 };
+
+const NATIVE_GUIDANCE =
+  "The iOS app cannot be notified. Open PiFi in Safari, add it to the Home Screen and enable notifications there.";
+
+/**
+ * How this device stands, checked when shown, on return to the foreground and when the
+ * connection recovers. Checking re-registers a granted subscription and never asks for anything.
+ */
+function usePushStatus() {
+  const [status, setStatus] = useState<PushStatus | null>(null);
+  const live = useSyncStore((s) => s.connection.state === "live");
+  const latest = useRef(0);
+  const refresh = useCallback(async () => {
+    const run = ++latest.current;
+    const next = await refreshPushSubscription();
+    if (run === latest.current) setStatus(next);
+  }, []);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a recovered connection checks again
+  useEffect(() => {
+    void refresh();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void refresh();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [refresh, live]);
+  const state = status && notificationState(status, needsHomeScreen());
+  return { status, state, refresh };
+}
+
+/** More › Notifications: one row saying how this device stands. */
+export function NotificationEntry() {
+  const { state } = usePushStatus();
+  return (
+    <ListRow
+      to="/settings/notifications"
+      state={BACK_STATE}
+      data-keyboard-item
+      leading={<Bell aria-hidden />}
+      title="Notifications"
+      subtitle={state ? STATES[state].label : "Checking…"}
+      chevron
+    />
+  );
+}
 
 /** Accept the settings object directly or wrapped as `{ settings }`. */
 function normalizeSettings(v: unknown): NotificationSettings | null {
@@ -85,26 +142,15 @@ function normalizeSettings(v: unknown): NotificationSettings | null {
 
 /** Settings › Notifications (spec 16). */
 export function NotificationsSection() {
-  const [permission, setPermission] = useState<PushPermission>(() => pushPermission());
-  const [subscribed, setSubscribed] = useState<boolean | null>(null);
+  const { status, state, refresh } = usePushStatus();
   const [busy, setBusy] = useState<"enable" | "disable" | "test" | null>(null);
   const [actionError, setActionError] = useState<unknown>(null);
-  const iosNeedsInstall = isIos() && !isStandalone();
-
-  useEffect(() => {
-    let alive = true;
-    currentSubscription()
-      .then((s) => alive && setSubscribed(s !== null))
-      .catch(() => alive && setSubscribed(false));
-    const onVisible = () => {
-      if (document.visibilityState === "visible") setPermission(pushPermission());
-    };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      alive = false;
-      document.removeEventListener("visibilitychange", onVisible);
-    };
-  }, []);
+  const [accepted, setAccepted] = useState(false);
+  const res = useApiResource<unknown>(
+    "/api/me/notification-settings",
+    (v) => !!normalizeSettings(v),
+  );
+  const settings = useMemo(() => (res.data ? normalizeSettings(res.data) : null), [res.data]);
 
   // Must stay synchronous up to subscribePush(): the permission prompt needs the user gesture.
   const enable = () => {
@@ -112,31 +158,29 @@ export function NotificationsSection() {
     setActionError(null);
     subscribePush()
       .then((p) => {
-        setPermission(p);
-        if (p === "granted") {
-          setSubscribed(true);
-          toast.success("Notifications enabled on this device");
-        } else if (p === "denied") {
+        if (p === "granted") toast.success("Notifications enabled on this device");
+        else if (p === "denied") {
           toast.error("Notifications were blocked. Allow them in your browser settings.");
         }
       })
-      .catch((e) => {
-        setActionError(e);
-        setPermission(pushPermission());
-      })
-      .finally(() => setBusy(null));
+      .catch(setActionError)
+      .finally(() => {
+        void refresh();
+        setBusy(null);
+      });
   };
 
   const disable = async () => {
     setBusy("disable");
     setActionError(null);
+    setAccepted(false);
     try {
       await unsubscribePush();
-      setSubscribed(false);
       toast.success("Notifications disabled on this device");
     } catch (e) {
       setActionError(e);
     } finally {
+      await refresh();
       setBusy(null);
     }
   };
@@ -144,9 +188,15 @@ export function NotificationsSection() {
   const test = async () => {
     setBusy("test");
     setActionError(null);
+    setAccepted(false);
     try {
-      await sendTestNotification();
-      toast.success("Test notification sent. It can take a few seconds to arrive.");
+      const r = await sendTestNotification();
+      if (r.sent > 0) setAccepted(true);
+      else if (r.removed > 0) {
+        await dropDeadSubscription();
+        await refresh();
+        throw new Error("The push service no longer knows this subscription. Reconnect it.");
+      } else throw new Error("The push service did not accept the test. Try again shortly.");
     } catch (e) {
       setActionError(e);
       toast.error(`Test notification failed: ${errorMessage(e)}`);
@@ -155,7 +205,8 @@ export function NotificationsSection() {
     }
   };
 
-  const p = PERMISSION[permission] ?? PERMISSION.unknown;
+  const view = state ? STATES[state] : null;
+  const native = shell() === "native";
 
   return (
     <SectionPage
@@ -164,79 +215,84 @@ export function NotificationsSection() {
       description="Push notifications for sessions that are waiting on you."
     >
       <Card title="This device">
-        <div className="flex min-w-0 flex-col gap-3">
-          <div className="flex flex-wrap items-center gap-2 text-sm">
-            <span className="font-medium">Permission:</span>
-            <InlineStatus icon={p.icon} label={p.label} tone={p.tone} />
-            {subscribed !== null && permission === "granted" && (
-              <span className="text-muted">
-                {subscribed ? "Subscribed to push" : "Not subscribed to push"}
-              </span>
-            )}
-          </div>
-          <p className="text-sm text-muted">{p.guidance}</p>
-
-          {iosNeedsInstall && (
-            <div className="rounded-md border border-border bg-surface-2 p-3 text-sm">
-              <p className="mb-2 flex items-center gap-2 font-medium">
-                <Smartphone aria-hidden className="size-4 shrink-0" />
-                On iPhone and iPad, notifications need the Home Screen app
+        {!view || !status ? (
+          <LoadingState label="Checking this device…" />
+        ) : (
+          <div className="flex min-w-0 flex-col gap-3">
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <InlineStatus icon={view.icon} label={view.label} tone={view.tone} />
+              {state === "on" && status.device && (
+                <span className="text-muted">Subscribed as {status.device}</span>
+              )}
+            </div>
+            <p className="text-sm text-muted">
+              {state === "unsupported" && native ? NATIVE_GUIDANCE : view.guidance}
+            </p>
+            {settings && (
+              <p className="text-sm text-muted">
+                Computers are notified straight away. Phones and tablets wait until no computer has
+                been used for {minutes(settings.awayAfterMinutes)}.
               </p>
-              <ol className="list-decimal space-y-1 pl-5">
+            )}
+
+            {state === "install" && (
+              <ol className="list-decimal space-y-1 rounded-md border border-border bg-surface-2 py-3 pr-3 pl-8 text-sm">
                 <li>Tap Share</li>
                 <li>Add to Home Screen</li>
                 <li>Open PiFi from the Home Screen</li>
                 <li>Enable notifications here</li>
               </ol>
-            </div>
-          )}
+            )}
 
-          <div className="flex flex-wrap gap-2">
-            {permission !== "unsupported" && !(permission === "granted" && subscribed) && (
-              <Button
-                variant="primary"
-                icon={<BellRing className="size-4" />}
-                busy={busy === "enable"}
-                disabled={busy !== null && busy !== "enable"}
-                onClick={enable}
-              >
-                Enable notifications
-              </Button>
+            <div className="flex flex-wrap gap-2">
+              {(state === "enable" || state === "reconnect") && (
+                <Button
+                  variant="primary"
+                  icon={<BellRing className="size-4" />}
+                  busy={busy === "enable"}
+                  disabled={busy !== null && busy !== "enable"}
+                  onClick={enable}
+                >
+                  {view.label}
+                </Button>
+              )}
+              {state === "on" && (
+                <>
+                  <Button
+                    icon={<Send className="size-4" />}
+                    busy={busy === "test"}
+                    disabled={busy !== null && busy !== "test"}
+                    onClick={test}
+                  >
+                    Send test notification
+                  </Button>
+                  <Button
+                    icon={<BellOff className="size-4" />}
+                    busy={busy === "disable"}
+                    disabled={busy !== null && busy !== "disable"}
+                    onClick={disable}
+                  >
+                    Disable on this device
+                  </Button>
+                </>
+              )}
+            </div>
+            {accepted && (
+              <p role="status" className="text-sm">
+                The push service accepted the test. That is not proof it was shown: check that it
+                appears on this device.
+              </p>
             )}
-            {subscribed && (
-              <Button
-                icon={<BellOff className="size-4" />}
-                busy={busy === "disable"}
-                disabled={busy !== null && busy !== "disable"}
-                onClick={disable}
-              >
-                Disable on this device
-              </Button>
-            )}
-            <Button
-              icon={<Send className="size-4" />}
-              busy={busy === "test"}
-              disabled={busy !== null && busy !== "test"}
-              onClick={test}
-            >
-              Send test notification
-            </Button>
-          </div>
-          {permission === "unsupported" && (
-            <p className="text-xs text-muted">
-              Enabling is not possible in this browser. A test notification still goes to your other
-              subscribed devices.
+            <InlineError error={actionError} />
+            <p className="text-sm text-muted">
+              Delivery and clearing are best effort: browsers and operating systems may delay, group
+              or keep notifications even after you answer elsewhere.
             </p>
-          )}
-          <InlineError error={actionError} />
-          <p className="text-sm text-muted">
-            Delivery and clearing are best effort: browsers and operating systems may delay, group
-            or keep notifications even after you answer elsewhere.
-          </p>
-        </div>
+          </div>
+        )}
       </Card>
 
-      <PreferencesCard />
+      <PreferencesCard res={res} settings={settings} />
 
       <Card title="How delivery works">
         <div className="flex min-w-0 flex-col gap-2">
@@ -259,12 +315,13 @@ export function NotificationsSection() {
   );
 }
 
-function PreferencesCard() {
-  const res = useApiResource<unknown>(
-    "/api/me/notification-settings",
-    (v) => !!normalizeSettings(v),
-  );
-  const settings = useMemo(() => (res.data ? normalizeSettings(res.data) : null), [res.data]);
+function PreferencesCard({
+  res,
+  settings,
+}: {
+  res: ReturnType<typeof useApiResource<unknown>>;
+  settings: NotificationSettings | null;
+}) {
   const notFound = res.error instanceof ApiClientError && res.error.status === 404;
 
   return (

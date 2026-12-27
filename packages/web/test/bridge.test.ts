@@ -63,15 +63,15 @@ const model = (over: Record<string, unknown> = {}) =>
 
 describe("toNav", () => {
   it("badges the attention and sessions destinations", () => {
-    const nav = toNav(navLayout(undefined, undefined), {
+    const nav = toNav(navLayout(), {
       attention: 2,
       sessions: [{ count: 1, tone: "danger" }],
     });
-    expect(nav.bar.map((d) => d.id)).toEqual(["code", "board", "attention", "ask"]);
+    expect(nav.bar.map((d) => d.id)).toEqual(["code", "projects"]);
     expect(nav.bar[0]!.badge).toEqual({ count: 1, tone: "danger" });
-    expect(nav.bar[2]!.badge).toEqual({ count: 2, tone: "danger" });
-    expect(nav.bar[1]!.badge).toBeNull();
-    expect(nav.more[0]).toMatchObject({ id: "tasks", path: DESTINATIONS.tasks.to });
+    expect(nav.bar[1]).toMatchObject({ path: DESTINATIONS.projects.to, badge: null });
+    expect(nav.more[0]!.badge).toEqual({ count: 2, tone: "danger" });
+    expect(nav.more[1]).toMatchObject({ id: "board", badge: null });
   });
 });
 
@@ -89,6 +89,17 @@ describe("toSessionList", () => {
       archived: false,
     });
     expect(list.emptyTitle).toBeNull();
+  });
+  it("opens the exact outstanding request and offers only the active home order", () => {
+    const waiting = {
+      ...row("a"),
+      host: "Mac",
+      wait: { kind: "input", question: "Continue?", interactionId: "q/1", local: null, since: "" },
+    };
+    const list = toSessionList(model({ list: { rows: [waiting], sections: [] } }), now);
+    expect(list.sections[0]?.rows[0]?.path).toBe("/code/a?interaction=q%2F1");
+    expect(list.sorts).toEqual([{ value: "activity", label: "Activity" }]);
+    expect(list.groupings).toHaveLength(1);
   });
   it("status sections carry their tone and status", () => {
     const list = toSessionList(
@@ -113,7 +124,7 @@ describe("toSessionList", () => {
   it("an empty list says why", () => {
     const list = toSessionList(model({ list: { rows: [], sections: [] } }), now);
     expect(list.sections).toEqual([]);
-    expect(list.emptyTitle).toBe("No active sessions");
+    expect(list.emptyTitle).toBe("No sessions yet");
   });
 });
 
@@ -274,14 +285,14 @@ describe("other runtimes' sessions on the bridge", () => {
   const hosts = { hst_mac: host };
 
   it("adds rows and counts only for an app that asks, and says how much they are", () => {
-    const nav = toNav(navLayout(undefined, undefined), { attention: 2, sessions: [] });
+    const nav = toNav(navLayout(), { attention: 2, sessions: [] });
     const ext = withExternalNav(nav, 1);
-    expect(nav.bar[2]!.badge).toEqual({ count: 2, tone: "danger" });
-    expect(ext.bar[2]!.badge).toEqual({ count: 3, tone: "danger" });
+    expect(nav.more[0]!.badge).toEqual({ count: 2, tone: "danger" });
+    expect(ext.more[0]!.badge).toEqual({ count: 3, tone: "danger" });
     expect(ext.externalCount).toBe(1);
     expect("externalCount" in nav).toBe(false);
     // No external attention: the badge is untouched.
-    expect(withExternalNav(nav, 0).bar[2]!.badge).toEqual({ count: 2, tone: "danger" });
+    expect(withExternalNav(nav, 0).more[0]!.badge).toEqual({ count: 2, tone: "danger" });
   });
 
   it("lists them after the managed rows with PiFi's own path, and counts them in the filters", () => {

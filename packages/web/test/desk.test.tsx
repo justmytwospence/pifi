@@ -13,9 +13,6 @@ vi.mock("../src/sync/store", async (importOriginal) => ({
 
 const { EntityChip, entityOf } = await import("../src/features/desk/EntityChip");
 const { inPlay } = await import("../src/features/desk");
-const { askContext, askFallbackItem, askItems, askQuestion, deskPrompt } = await import(
-  "../src/features/palette/ask"
-);
 const { createdByDesk, startedByDesk, startedBySession } = await import(
   "../src/features/desk/provenance"
 );
@@ -74,61 +71,6 @@ describe("live entity chips", () => {
       { kind: "task", id: "t1", label: "Fix" },
       { kind: "session", id: "s1", label: "a again" },
     ]);
-  });
-});
-
-describe("asking the Desk from the palette", () => {
-  const data = {
-    sessions: {
-      s1: session("s1", { projectId: "p", workspaceId: "w", title: "Sync" }),
-      desk: session("desk", { role: "overseer" }),
-    } as Record<string, Session>,
-    tasks: { t1: task("t1", { title: "Fix flaky test" }) } as Record<string, Task>,
-    workspaces: { w: { branch: "sync-retry" } } as never,
-    projects: { p: { name: "pifi" } } as never,
-  };
-
-  it("takes the question after ? and the page's context", () => {
-    expect(askQuestion("? why is it stuck")).toBe("why is it stuck");
-    expect(askQuestion("sync")).toBeNull();
-    expect(askContext("/code/s1", data)).toEqual({ label: "pifi / sync-retry", href: "/code/s1" });
-    expect(askContext("/tasks/t1", data)).toEqual({
-      label: "task Fix flaky test",
-      href: "/tasks/t1",
-    });
-    expect(askContext("/code/desk", data)).toBeNull();
-    expect(askContext("/board", data)).toBeNull();
-    expect(deskPrompt("why?", { label: "pifi / sync-retry", href: "/code/s1" })).toBe(
-      "About [pifi / sync-retry](/code/s1): why?",
-    );
-  });
-
-  it("offers asking with and without context", () => {
-    const sent: string[] = [];
-    const items = askItems("why?", { label: "pifi / x", href: "/code/s1" }, (t) => sent.push(t));
-    expect(items.every((i) => i.keepOpen)).toBe(true);
-    expect(items.map((i) => i.title)).toEqual(["Ask PiFi", "Ask PiFi without context"]);
-    expect(items[0]!.subtitle).toBe("about: pifi / x");
-    for (const i of items) i.run();
-    expect(sent).toEqual(["About [pifi / x](/code/s1): why?", "why?"]);
-    expect(askItems("", null, () => {})[0]!.id).toBe("ask:hint");
-  });
-
-  it("offers a plain search to Ask PiFi as a last row", () => {
-    const sent: string[] = [];
-    const ctx = { label: "pifi / x", href: "/code/s1" };
-    const item = askFallbackItem("  why stuck ", ctx, (t) => sent.push(t));
-    expect(item).toMatchObject({
-      id: "ask:fallback",
-      title: "Ask PiFi: why stuck",
-      subtitle: "about: pifi / x",
-      keepOpen: true,
-    });
-    item.run();
-    const bare = askFallbackItem("why stuck", null, (t) => sent.push(t));
-    expect("subtitle" in bare).toBe(false);
-    bare.run();
-    expect(sent).toEqual(["About [pifi / x](/code/s1): why stuck", "why stuck"]);
   });
 });
 

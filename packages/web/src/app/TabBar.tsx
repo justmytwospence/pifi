@@ -1,14 +1,10 @@
-import { Compass, Ellipsis } from "lucide-react";
+import { Ellipsis } from "lucide-react";
 import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { Menu } from "../components/ui/Menu";
-import { useAskDock } from "../features/desk/AskCorner";
-import { cn } from "../lib/cn";
 import { lockAxis, SLOP } from "../lib/gestures";
 import { haptic } from "../lib/haptics";
 import { useNoticeCounts } from "../sync/notices";
-import { useAttentionCount } from "../sync/store";
-import { ASK_LABEL } from "./ask";
 import { useChrome, useTopPrimary } from "./chrome";
 import { NavBadge } from "./NavBadge";
 import { isActive, useNavLayout } from "./navigation";
@@ -31,18 +27,16 @@ export function scrollToTop(): void {
 
 /**
  * The phone's tab bar: a floating glass bar with every tab's icon and label, and beside it the
- * screen's primary action (or Ask PiFi). Each tab keeps its place: tapping it returns to the
+ * screen's primary action. Each tab keeps its place: tapping it returns to the
  * screen it was left on, tapping the current one goes to its root and then to the top.
  */
 export function TabBar() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  const attentionCount = useAttentionCount();
   const counts = useNoticeCounts();
   const composing = useComposingWithKeyboard();
   const hiddenByView = useChrome((s) => s.hideBottomNav > 0);
   const nav = useNavLayout();
-  const ask = useAskDock();
   const primary = useTopPrimary();
   const href = useTabHref();
   const hidden = composing || hiddenByView;
@@ -85,22 +79,21 @@ export function TabBar() {
     const ro = new ResizeObserver(place);
     ro.observe(root);
     return () => ro.disconnect();
-  }, [pathname, hidden, nav.bar.length, attentionCount, counts.waiting, counts.done]);
+  }, [pathname, hidden, nav.bar.length, counts.waiting, counts.done]);
   const items = [
     ...nav.bar.map((d) => ({ ...d, key: d.id as string })),
     {
       ...MORE,
       key: "more",
       id: "more",
-      // A page moved under More still shows its count here.
-      badge: nav.more.find((m) => m.badge)?.badge,
+      // Activity has its own count inside More; the Sessions badge already counts waits.
+      badge: undefined,
       match: ["/more", ...nav.more.flatMap((m) => m.match)],
     },
   ];
   const targets = useRef<string[]>([]);
   targets.current = items.map((d) => href(d.key, d.to));
   useTabBarScrub(list, thumb, targets, hidden);
-  const askInBar = nav.bar.some((d) => d.id === "ask");
   if (hidden) return null;
   return (
     <nav aria-label="Primary" className="pifi-tabbar-wrap pointer-events-none">
@@ -141,8 +134,8 @@ export function TabBar() {
           );
         })}
       </ul>
-      {primary ? (
-        primary.menu ? (
+      {primary &&
+        (primary.menu ? (
           <Menu
             label={primary.label}
             items={primary.menu}
@@ -173,27 +166,7 @@ export function TabBar() {
           >
             {primary.icon}
           </button>
-        )
-      ) : (
-        ask.offered &&
-        !askInBar && (
-          <button
-            type="button"
-            onClick={() => useAskDock.setState({ open: true })}
-            aria-label={ask.unread ? `${ASK_LABEL}, has news` : ASK_LABEL}
-            title={ASK_LABEL}
-            data-testid="tab-bar-ask"
-            className={cn(
-              "pifi-fab pifi-glass tap pointer-events-auto relative text-text [background:var(--pifi-glass)]",
-            )}
-          >
-            <Compass aria-hidden className="size-6" />
-            {ask.unread && (
-              <span className="absolute top-3.5 right-3.5 size-2 rounded-full bg-accent" />
-            )}
-          </button>
-        )
-      )}
+        ))}
     </nav>
   );
 }

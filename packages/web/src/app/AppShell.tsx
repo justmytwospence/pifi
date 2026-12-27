@@ -1,4 +1,4 @@
-import { Keyboard, Moon, PanelLeftClose, PanelLeftOpen, Sun, TriangleAlert } from "lucide-react";
+import { Ellipsis, Keyboard, Moon, Sun, TriangleAlert } from "lucide-react";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { Menu } from "../components/ui/Menu";
@@ -8,7 +8,6 @@ import { ApiMismatchBanner, ReconnectingBanner } from "../components/ui/states";
 import { Toaster } from "../components/ui/Toast";
 import { OpenInClientDialog } from "../features/clients/OpenInClient";
 import { useConfigStatus } from "../features/config/useConfigStatus";
-import { AskCorner } from "../features/desk/AskCorner";
 import { HintsOverlay } from "../features/keymap/HintsOverlay";
 import { KeyboardHelp } from "../features/keymap/KeyboardHelp";
 import { LeaderMenu } from "../features/keymap/LeaderMenu";
@@ -21,7 +20,7 @@ import { EmbedShell } from "../native/EmbedShell";
 import { shell } from "../native/native";
 import { usePrefs } from "../prefs";
 import { syncClient } from "../sync/client";
-import { useApiMismatch, useConnectionState, useStaleSince, useSyncStore } from "../sync/store";
+import { useApiMismatch, useConnectionState, useStaleSince } from "../sync/store";
 import { NavBadge } from "./NavBadge";
 import { isActive, useNavLayout } from "./navigation";
 import { ShellRoutes } from "./routes";
@@ -30,7 +29,7 @@ import { TabBar } from "./TabBar";
 import { useActiveScheme, useSchemeTheme, useSystemDark } from "./theme";
 import { THEMES, toggledMode } from "./themeRegistry";
 import { useAppBadge } from "./useAppBadge";
-import { useBreakpoint, useShortViewport } from "./useBreakpoint";
+import { useBreakpoint } from "./useBreakpoint";
 
 /** One line when pifi.yaml has an error: the last good configuration stays in force. */
 export function ConfigErrorBanner() {
@@ -54,8 +53,8 @@ export function ConfigErrorBanner() {
 }
 
 /**
- * App frame. Wide: a 64 px global rail that pushes the content aside when expanded to 200 px, and
- * the page on an inset canvas. Phone: the stack navigator under the floating tab bar
+ * App frame. Wide: a narrow fixed rail (Sessions, Projects, More) and the page on an inset canvas.
+ * Phone: the stack navigator under the floating tab bar
  * (docs/platforms.md). In the native app: only the page; the app draws the bars.
  */
 export function AppShell() {
@@ -112,7 +111,6 @@ function PhoneShell() {
         onRetry={() => syncClient.reconnectNow()}
       />
       <StackHost />
-      <AskCorner />
       <OpenInClientDialog />
       <TabBar />
       <Overlays />
@@ -125,7 +123,7 @@ function WideShell() {
   const apiMismatch = useApiMismatch();
   const staleSince = useStaleSince();
   const { pathname } = useLocation();
-  // Pages sit on the canvas; the session view draws its own regions (CodeDesktop).
+  // Pages sit on the canvas; the session view draws its own regions (CodeLayout).
   const canvas = !pathname.startsWith("/code");
   return (
     <div
@@ -159,7 +157,6 @@ function WideShell() {
           <ScrollReset />
           <ShellRoutes />
         </main>
-        <AskCorner />
         <OpenInClientDialog />
       </div>
       <Overlays />
@@ -191,7 +188,7 @@ function ScrollReset() {
  * Flips between the light and dark theme. Right-click (or the context-menu key, or a long press)
  * picks which theme the current appearance uses, like the OS and editor theme switchers do.
  */
-function ThemeToggle({ expanded }: { expanded: boolean }) {
+function ThemeToggle() {
   const scheme = useActiveScheme();
   const systemDark = useSystemDark();
   const current = useSchemeTheme(scheme);
@@ -241,87 +238,43 @@ function ThemeToggle({ expanded }: { expanded: boolean }) {
             e.preventDefault();
             setMenu(true);
           }}
-          className="tap flex h-11 w-full items-center gap-3 rounded-lg px-3 text-sm text-muted hover:bg-surface-2 hover:text-text"
+          className={RAIL_BUTTON}
           data-testid="theme-toggle"
         >
           <Icon aria-hidden className="size-5 shrink-0" />
-          <span className={cn("min-w-0 flex-1 truncate text-left", !expanded && "sr-only")}>
-            {label}
-          </span>
+          <span className="sr-only">{label}</span>
         </button>
       )}
     />
   );
 }
 
+const RAIL_BUTTON =
+  "tap flex h-11 w-full items-center justify-center rounded-lg text-muted hover:bg-surface-2 hover:text-text";
+
 function Rail() {
-  const savedExpanded = usePrefs((s) => s.railExpanded);
-  const short = useShortViewport();
-  const expanded = savedExpanded && !short;
-  const setPref = usePrefs((s) => s.set);
   const { pathname } = useLocation();
   const nav = useNavLayout();
   const connState = useConnectionState();
   const conn = statusInfo({ kind: "connection", value: connState });
   const ConnIcon = conn.icon;
-  const deskUnread = useSyncStore((st) =>
-    Object.values(st.sessions).some(
-      (x) => x.role === "overseer" && !x.archivedAt && !!x.unreadSince,
-    ),
-  );
-  // The Desk is an actor, not a view of your work: it sits apart, above the destinations.
-  const desk = nav.all.find((d) => d.id === "ask");
-  const railItem = (d: (typeof nav.all)[number]) => {
-    const active = isActive(d, pathname);
-    const Icon = d.icon;
-    return (
-      <li key={d.to}>
-        <Link
-          to={d.to}
-          data-keyboard-item
-          title={expanded ? undefined : d.label}
-          aria-current={active ? "page" : undefined}
-          className={cn(
-            "tap relative flex h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium",
-            active
-              ? "bg-surface text-text shadow-xs ring-1 ring-border"
-              : "text-muted hover:bg-surface-2 hover:text-text",
-          )}
-        >
-          <Icon aria-hidden className="size-5 shrink-0" />
-          <span
-            className={cn(
-              "pifi-motion min-w-0 flex-1 truncate transition-opacity duration-200",
-              expanded ? "opacity-100" : "opacity-0",
-            )}
-          >
-            {d.label}
-          </span>
-          {d.badge && (
-            <NavBadge
-              kind={d.badge}
-              compact={!expanded}
-              className={expanded ? "" : "absolute -top-0.5 right-0"}
-            />
-          )}
-          {d.id === "ask" && deskUnread && (
-            <span
-              role="img"
-              aria-label="Ask PiFi has news"
-              className="absolute top-2 right-2 size-2 rounded-full bg-accent"
-            />
-          )}
-        </Link>
-      </li>
-    );
-  };
+  // Activity has its own count inside More. Do not badge the same session twice.
+  const items = [
+    ...nav.bar,
+    {
+      id: "more",
+      to: "/more",
+      label: "More",
+      icon: Ellipsis,
+      badge: undefined,
+      match: ["/more", ...nav.more.flatMap((m) => m.match)],
+    },
+  ];
 
   return (
     <div
-      className="pifi-motion relative z-30 shrink-0 transition-[width] duration-200 ease-out"
-      style={{
-        width: `calc(${expanded ? "var(--rail-expanded-width)" : "var(--rail-width)"} + max(0px, var(--safe-left) - 0.5rem))`,
-      }}
+      className="relative z-30 shrink-0"
+      style={{ width: "calc(var(--rail-width) + max(0px, var(--safe-left) - 0.5rem))" }}
     >
       {/* Too short for every item (a phone on its side), it scrolls instead of cutting the end off. */}
       <nav
@@ -331,101 +284,73 @@ function Rail() {
         data-testid="rail"
         className="flex h-full w-full flex-col overflow-x-hidden overflow-y-auto overscroll-contain bg-bg pl-[max(0px,calc(var(--safe-left)-0.5rem))] [scrollbar-width:none] safe-pt safe-pb [&::-webkit-scrollbar]:hidden"
       >
-        <div
-          className="flex h-14 shrink-0 items-center gap-2 px-3.5 short:hidden"
-          aria-hidden={!expanded}
-        >
+        <div className="flex h-14 shrink-0 items-center justify-center short:hidden" aria-hidden>
           <img src="/icon.svg" alt="" className="size-9 shrink-0 rounded-lg" />
-          <span
-            className={cn(
-              "pifi-motion min-w-0 truncate font-semibold transition-opacity duration-200",
-              expanded ? "opacity-100" : "opacity-0",
-            )}
-          >
-            PiFi
-          </span>
         </div>
-        {desk && (
-          <>
-            <ul className="flex flex-col gap-1 px-2 pt-2 short:pt-1.5">{railItem(desk)}</ul>
-            <hr className="mx-3 my-1 border-border" />
-          </>
-        )}
-        <ul className="flex flex-1 flex-col gap-1 px-2 py-2 short:gap-0.5 short:py-1">
-          {nav.all.filter((d) => d.id !== "ask").map(railItem)}
+        <ul className="flex flex-1 flex-col gap-1 px-1 py-2 short:gap-0.5 short:py-1">
+          {items.map((d) => {
+            const active = isActive(d, pathname);
+            const Icon = d.icon;
+            return (
+              <li key={d.id}>
+                <Link
+                  to={d.to}
+                  data-keyboard-item
+                  aria-current={active ? "page" : undefined}
+                  className={cn(
+                    "tap relative flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-lg text-caption font-medium",
+                    active
+                      ? "bg-surface text-text shadow-xs ring-1 ring-border"
+                      : "text-muted hover:bg-surface-2 hover:text-text",
+                  )}
+                >
+                  <Icon aria-hidden className="size-5 shrink-0" />
+                  <span className="max-w-full truncate">{d.label}</span>
+                  {d.badge && (
+                    <NavBadge kind={d.badge} compact className="absolute -top-0.5 right-0" />
+                  )}
+                </Link>
+              </li>
+            );
+          })}
         </ul>
         <div className="flex flex-col gap-1 px-2 py-2 short:gap-0.5 short:py-1">
-          <ThemeToggle expanded={expanded} />
+          <ThemeToggle />
           <button
             type="button"
             aria-label="Keyboard shortcuts"
             title="Keyboard shortcuts (?)"
             onClick={() => usePalette.getState().setHelpOpen(true)}
-            className="tap flex h-11 items-center pointer-coarse:short:hidden gap-3 rounded-lg px-3 text-sm text-muted hover:bg-surface-2 hover:text-text"
+            className={cn(RAIL_BUTTON, "pointer-coarse:short:hidden")}
           >
             <Keyboard aria-hidden className="size-5 shrink-0" />
-            <span className={cn("min-w-0 flex-1 truncate", !expanded && "sr-only")}>
-              Keyboard shortcuts (?)
-            </span>
           </button>
           <Link
             to="/settings/hosts"
             aria-label={`Connection: ${conn.label}. Open hosts`}
             title={`Connection: ${conn.label}`}
-            className="tap flex h-11 items-center gap-3 rounded-lg px-3 text-sm text-muted hover:bg-surface-2 hover:text-text"
+            className={RAIL_BUTTON}
           >
-            <span className="flex size-5 shrink-0 items-center justify-center">
-              {conn.spin ? (
-                <Spinner
-                  className={cn(
-                    "size-4",
-                    conn.tone === "warning" && "text-warning",
-                    conn.tone === "info" && "text-info",
-                  )}
-                />
-              ) : (
-                <ConnIcon
-                  aria-hidden
-                  className={cn(
-                    "size-4 shrink-0",
-                    conn.tone === "success" && "text-success",
-                    conn.tone === "warning" && "text-warning",
-                    conn.tone === "danger" && "text-danger",
-                  )}
-                />
-              )}
-            </span>
-            <span
-              className={cn(
-                "pifi-motion min-w-0 truncate transition-opacity duration-200",
-                expanded ? "opacity-100" : "opacity-0",
-              )}
-            >
-              {conn.label}
-            </span>
-          </Link>
-          <button
-            type="button"
-            className="tap flex h-11 items-center gap-3 rounded-lg px-3 text-sm text-muted hover:bg-surface-2 hover:text-text short:hidden"
-            aria-expanded={expanded}
-            aria-label={expanded ? "Collapse navigation labels" : "Expand navigation labels"}
-            title={expanded ? "Collapse" : "Expand"}
-            onClick={() => setPref("railExpanded", !expanded)}
-          >
-            {expanded ? (
-              <PanelLeftClose aria-hidden className="size-5 shrink-0" />
+            {conn.spin ? (
+              <Spinner
+                className={cn(
+                  "size-4",
+                  conn.tone === "warning" && "text-warning",
+                  conn.tone === "info" && "text-info",
+                )}
+              />
             ) : (
-              <PanelLeftOpen aria-hidden className="size-5 shrink-0" />
+              <ConnIcon
+                aria-hidden
+                className={cn(
+                  "size-4 shrink-0",
+                  conn.tone === "success" && "text-success",
+                  conn.tone === "warning" && "text-warning",
+                  conn.tone === "danger" && "text-danger",
+                )}
+              />
             )}
-            <span
-              className={cn(
-                "pifi-motion min-w-0 truncate transition-opacity duration-200",
-                expanded ? "opacity-100" : "opacity-0",
-              )}
-            >
-              Collapse
-            </span>
-          </button>
+          </Link>
         </div>
       </nav>
     </div>

@@ -2,17 +2,17 @@ import { describe, expect, it } from "vitest";
 import { navLayout } from "../src/app/navigation";
 import { screenChain } from "../src/app/stack/screens";
 
-const dflt = navLayout(undefined, undefined); // code, board, attention, ask in the bar
-const tasksInBar = navLayout(["tasks", "code", "board", "settings"], 4);
-const keys = (p: string, nav = dflt) => screenChain(p, nav).map((r) => r.key);
-const paths = (p: string, nav = dflt) => screenChain(p, nav).map((r) => r.path);
+const dflt = navLayout();
+const keys = (p: string) => screenChain(p, dflt).map((r) => r.key);
+const paths = (p: string) => screenChain(p, dflt).map((r) => r.path);
 
 describe("screenChain", () => {
   it("tab roots", () => {
     expect(keys("/code")).toEqual(["code"]);
-    expect(keys("/board")).toEqual(["board"]);
-    expect(keys("/attention")).toEqual(["attention"]);
-    expect(keys("/ask")).toEqual(["ask"]);
+    expect(keys("/projects")).toEqual(["projects"]);
+    expect(keys("/board")).toEqual(["more", "board"]);
+    expect(keys("/attention")).toEqual(["more", "attention"]);
+    expect(keys("/ask")).toEqual(["more", "ask"]);
     expect(keys("/more")).toEqual(["more"]);
     expect(keys("/code/")).toEqual(["code"]);
   });
@@ -28,17 +28,19 @@ describe("screenChain", () => {
       { key: "external:hst_1/roam/ws_1", path: "/code/external/hst_1/roam/ws_1" },
     ]);
     expect(keys("/code/external/hst_1/roam")).toEqual(["/code/external/hst_1/roam"]);
-    // Under More when Sessions is not in the bar.
-    expect(
-      keys("/code/external/h/r/w", navLayout(["board", "attention", "ask", "tasks"], 4)),
-    ).toEqual(["more", "code", "external:h/r/w"]);
+  });
+  it("stacks a project and its worktree on Projects, keeping ids encoded", () => {
+    expect(screenChain("/projects/a%2Fb/worktrees/w%201", dflt)).toEqual([
+      { key: "projects", path: "/projects" },
+      { key: "project:a/b", path: "/projects/a%2Fb" },
+      { key: "worktree:w 1", path: "/projects/a%2Fb/worktrees/w%201" },
+    ]);
+    expect(keys("/projects/p1")).toEqual(["projects", "project:p1"]);
   });
   it("puts destinations outside the bar under More", () => {
     expect(keys("/tasks")).toEqual(["more", "tasks"]);
     expect(keys("/tasks/t1")).toEqual(["more", "tasks", "task:t1"]);
     expect(keys("/queue")).toEqual(["more", "queue"]);
-    expect(keys("/tasks", tasksInBar)).toEqual(["tasks"]);
-    expect(keys("/tasks/t1", tasksInBar)).toEqual(["tasks", "task:t1"]);
   });
   it("automation pages switch in place, details push", () => {
     expect(paths("/automations/activity")).toEqual(["/more", "/automations/activity"]);
@@ -65,7 +67,6 @@ describe("screenChain", () => {
       "settings:projects",
       "settings:projects/connect/pat",
     ]);
-    expect(keys("/settings", tasksInBar)).toEqual(["settings"]);
   });
   it("anything else is its own screen", () => {
     expect(keys("/nowhere/x")).toEqual(["/nowhere/x"]);

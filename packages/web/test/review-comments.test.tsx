@@ -15,8 +15,10 @@ vi.mock("../src/features/code/api", () => ({ codeApi: api }));
 
 import { parseUnifiedDiff } from "../src/components/intent/diff";
 import { loadReviewComments, type ReviewComment, useReviewComments } from "../src/drafts";
-import { FileDiffView, type WorkspaceDiff } from "../src/features/code/Changes";
+import type { WorkspaceDiff } from "../src/features/code/Changes";
+import { DiffDocument } from "../src/features/code/DiffDocument";
 import type { SessionContext } from "../src/features/code/hooks";
+import { session } from "./fixtures";
 
 const comment = (text: string) => ({ file: "a.ts", line: 1, excerpt: "x", text });
 
@@ -55,8 +57,8 @@ describe("useReviewComments", () => {
   });
 });
 
-/** The phone's diff: the same rows, gaps and comments as the wide viewer's. */
-describe("FileDiffView", () => {
+/** One diff at every width: a phone's reader shows the same rows, gaps and comments. */
+describe("DiffDocument", () => {
   const PATCH = `diff --git a/a.ts b/a.ts
 --- a/a.ts
 +++ b/a.ts
@@ -68,7 +70,7 @@ describe("FileDiffView", () => {
 `;
   const FILE = ["l1", "l2", "l3", "keep", "const retry = 2", "end", "l7"].join("\n");
   const ctx = {
-    session: { id: "s1" },
+    session: session("s1"),
     link: "connected",
     workspace: { id: "wsp_1" },
   } as unknown as SessionContext;
@@ -80,19 +82,21 @@ describe("FileDiffView", () => {
       fetchedAt: "1",
       ...over,
     }) as unknown as WorkspaceDiff;
-  const on = (over: Partial<ReviewComment>): ReviewComment =>
-    ({ id: "c", file: "a.ts", line: 5, side: "new", excerpt: "const retry = 2", ...over }) as never;
-  const comment = vi.fn();
-  const remove = vi.fn();
-  const view = (d: WorkspaceDiff, comments: ReviewComment[] = []) => (
-    <FileDiffView
-      ctx={ctx}
-      diff={d}
-      path="a.ts"
-      comments={comments}
-      onComment={comment}
-      onRemoveComment={remove}
-    />
+  const on = (over: Partial<ReviewComment>) => {
+    const review = renderHook(() => useReviewComments("s1"));
+    act(() =>
+      review.result.current.add({
+        file: "a.ts",
+        line: 5,
+        side: "new",
+        excerpt: "const retry = 2",
+        text: "",
+        ...over,
+      }),
+    );
+  };
+  const view = (d: WorkspaceDiff) => (
+    <DiffDocument ctx={ctx} shared={d} docId="diff:all:a.ts" path="a.ts" scope={d.scope} />
   );
   let width = 390;
 
@@ -127,11 +131,12 @@ describe("FileDiffView", () => {
     expect(screen.getByRole("button", { name: "Show 3 unchanged lines" })).toBeTruthy();
   });
 
-  it("does not fill a commit's gaps with today's file, or take comments on it", () => {
+  it("does not fill a commit's gaps with today's file, or take comments on it", async () => {
+    api.diff.mockResolvedValue(diff().result);
     render(view(diff({ scope: "a".repeat(40) })));
+    await screen.findByText("keep");
     expect(screen.queryByRole("button", { name: /unchanged lines/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /Comment on/ })).toBeNull();
-    expect(screen.getByText("A commit is read-only.")).toBeTruthy();
   });
 
   it("does not open gaps in a deleted file", () => {
@@ -140,31 +145,27 @@ describe("FileDiffView", () => {
   });
 
   it("shows a comment under its line, and says which are outdated", () => {
-    render(
-      view(diff(), [
-        on({ id: "a", text: "why two?" }),
-        on({ id: "b", text: "gone", line: 9, excerpt: "was here" }),
-        on({ id: "c", text: "whole file", line: null, excerpt: null }),
-      ]),
-    );
+    on({ text: "why two?" });
+    on({ text: "gone", line: 9, excerpt: "was here" });
+    on({ text: "whole file", line: null, excerpt: null });
+    render(view(diff()));
     expect(
       screen.getByText("why two?").closest("tr")?.previousElementSibling?.textContent,
     ).toContain("const retry = 2");
     expect(screen.getByTestId("outdated-comments").textContent).toContain("gone");
     expect(screen.getByText("whole file")).toBeTruthy();
     fireEvent.click(screen.getAllByRole("button", { name: "Remove comment" })[0]!);
-    expect(remove).toHaveBeenCalledWith("c");
+    expect(loadReviewComments("s1").map((c) => c.text)).toEqual(["why two?", "gone"]);
   });
 
   it("takes a comment on a deleted line on the old side", () => {
     render(view(diff()));
     fireEvent.click(screen.getAllByRole("button", { name: "Comment on line 5" })[0]!);
-    expect(comment).toHaveBeenCalledWith({
-      file: "a.ts",
-      line: 5,
-      side: "old",
-      excerpt: "const retry = 1",
-    });
+    fireEvent.change(screen.getByLabelText("Comment"), { target: { value: "why one?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add comment" }));
+    expect(loadReviewComments("s1")).toMatchObject([
+      { file: "a.ts", line: 5, side: "old", excerpt: "const retry = 1", text: "why one?" },
+    ]);
   });
 
   it("goes side by side only where two columns fit, and not once one was chosen", async () => {

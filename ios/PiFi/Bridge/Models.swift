@@ -15,6 +15,7 @@ struct Badge: Codable, Equatable {
   var tone: String
 }
 
+// Destination IDs are open: projects and its worktrees use WebScreenView.
 struct Dest: Codable, Equatable, Identifiable {
   var id: String
   var path: String

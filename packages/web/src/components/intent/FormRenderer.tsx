@@ -1,6 +1,6 @@
 import type { Field, FieldOption, UINode } from "@pifi/protocol";
 import { Check } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { cn } from "../../lib/cn";
 import { Button } from "../ui/Button";
 import { TextArea, TextInput } from "../ui/TextArea";
@@ -12,13 +12,24 @@ import {
   type FieldState,
   type FormState,
   fieldAnswered,
-  initialFormState,
+  restoreFormState,
   toggleMulti,
   validateForm,
   visibleFields,
 } from "./formLogic";
 
 type FormNode = Extract<UINode, { t: "form" }>;
+
+/** What a reader keeps of a half-filled form. */
+export interface FormDraft {
+  state: FormState;
+  step: number;
+}
+
+export const FormDraftContext = createContext<{
+  initial: FormDraft | undefined;
+  save: (draft: FormDraft) => void;
+} | null>(null);
 
 export interface FormRendererProps {
   node: FormNode;
@@ -34,9 +45,13 @@ export interface FormRendererProps {
  */
 export function FormRenderer({ node, className }: FormRendererProps) {
   const { onRespond, busy, disabled, dock } = useIntent();
-  const [state, setState] = useState<FormState>(() => initialFormState(node.fields));
+  const draft = useContext(FormDraftContext);
+  const [state, setState] = useState<FormState>(() =>
+    restoreFormState(node.fields, draft?.initial?.state),
+  );
   const [attempted, setAttempted] = useState(false);
-  const [step, setStep] = useState(0);
+  const [step, setStep] = useState(draft?.initial?.step ?? 0);
+  useEffect(() => draft?.save({ state, step }), [draft, state, step]);
   const visible = useMemo(() => visibleFields(node.fields, state), [node.fields, state]);
   const errors = useMemo(() => validateForm(node.fields, state), [node.fields, state]);
   const locked = disabled || busy;
@@ -267,10 +282,7 @@ function FieldView({
   }
 
   const multi = field.kind === "multiselect";
-  const selectedPreview =
-    !multi && state.selected[0]
-      ? field.options.find((o) => o.value === state.selected[0])?.preview
-      : undefined;
+  const previews = field.options.filter((o) => o.preview && state.selected.includes(o.value));
   const hint =
     multi && (field.min !== undefined || field.max !== undefined)
       ? field.min !== undefined && field.max !== undefined
@@ -342,11 +354,13 @@ function FieldView({
           onChange={(e) => onChange({ ...state, otherText: e.target.value })}
         />
       )}
-      {selectedPreview && (
-        <pre className="max-h-64 max-w-full overflow-auto overscroll-contain rounded-md border border-border bg-surface-2 px-3 py-2 text-xs leading-5">
-          {selectedPreview}
-        </pre>
-      )}
+      {previews.map((o) => (
+        <figure key={o.value} aria-label={`Preview of ${o.label}`} className="min-w-0">
+          <pre className="max-h-64 max-w-full overflow-auto overscroll-contain rounded-md border border-border bg-surface-2 px-3 py-2 text-xs leading-5">
+            {o.preview}
+          </pre>
+        </figure>
+      ))}
       {error && (
         <p id={errId} className="text-sm text-danger">
           {error}

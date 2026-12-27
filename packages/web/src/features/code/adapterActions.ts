@@ -1,5 +1,5 @@
 import type { ActionEffects, ActionOutcome, Panel } from "@pifi/protocol";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { toast } from "../../components/ui/Toast";
 import { appendDraft, readDraft, replaceDraft } from "../../drafts";
 import { errorMessage } from "../../sync/api";
@@ -32,6 +32,7 @@ export function useAdapterActionRunner(ctx: SessionContext) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const sessionId = ctx.session.id;
+  const running = useRef(new Set<string>());
   const run = useCallback(
     async (
       panel: Panel,
@@ -39,17 +40,32 @@ export function useAdapterActionRunner(ctx: SessionContext) {
       effects?: ActionEffects,
       payload?: unknown,
     ): Promise<boolean> => {
+      // A selection made before the extensions reloaded must not reach the new ones.
+      const generation = useSyncStore.getState().sessions[sessionId]?.adapterGeneration;
+      if (
+        panel.adapterGeneration !== undefined &&
+        generation !== undefined &&
+        panel.adapterGeneration !== generation
+      ) {
+        toast.error("This extension view changed. Reopen it before trying again.");
+        return false;
+      }
+      // A second click or key press while it runs does not run it twice.
+      const key = JSON.stringify([sessionId, panel.adapterId, actionId]);
+      if (running.current.has(key)) return false;
+      running.current.add(key);
       setBusy(true);
       setError(null);
       try {
         let body = payload;
+        let taken: string | null = null;
         if (effects?.takeDraft) {
-          const draft = readDraft(sessionId);
-          if (draft.trim() === "") {
+          taken = readDraft(sessionId);
+          if (taken.trim() === "") {
             toast.info("The draft is empty");
             return false;
           }
-          body = { draft };
+          body = { draft: taken };
         }
         const result = await codeApi.adapterAction(
           sessionId,
@@ -60,7 +76,8 @@ export function useAdapterActionRunner(ctx: SessionContext) {
         );
         if (toastOutcome(result)) return false;
         if (effects?.insert) appendDraft(sessionId, effects.insert);
-        if (effects?.takeDraft) replaceDraft(sessionId, "");
+        // Only the text that was taken: what was typed while the action ran stays.
+        if (taken !== null && readDraft(sessionId) === taken) replaceDraft(sessionId, "");
         if (effects?.openPanel) {
           // Read when the action finishes: the adapter may have published the panel meanwhile.
           const target = contributionsForSession(useSyncStore.getState().panels, sessionId).find(
@@ -76,6 +93,7 @@ export function useAdapterActionRunner(ctx: SessionContext) {
         setError(errorMessage(e));
         return false;
       } finally {
+        running.current.delete(key);
         setBusy(false);
       }
     },

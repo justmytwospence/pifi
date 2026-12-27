@@ -112,6 +112,10 @@ A `Screen` in the app draws no nav bar, back control or tab bar. It draws, in or
 
 Three pages differ in the app. A pane change inside a session replaces the history entry instead of adding one, so the app's back leaves the session. `/code?launch=new` renders New session as a page whose close sends `pop`. `/attention?item=<key>` or `?batch=<key>` renders only that item, as a screen titled "Attention item".
 
+## Session navigation
+
+The bar contains `code` and `projects`, with More supplied by the shell. The open string destination ID `projects` uses WebScreenView for the index, repository and worktree. A session row's path includes the exact pending interaction when one exists; preserve the query when opening a row. Home order is fixed. The v1 choice arrays contain only the current grouping and sort so that older apps cannot request a different ordering. New shells hide these pickers when there is only one choice. Archive search and subagent visibility still work.
+
 ## Shapes
 
 ```ts
@@ -143,8 +147,8 @@ type Chrome = { title: string; subtitle: string | null; back: { label: string } 
 Notes on the shapes:
 
 - `Me.origin` is the coordinator's public URL.
-- `Nav` lists the destinations in the device's own order: `bar` is what the tab bar shows, `more` the rest. `Dest.id` is the destination id (`code`, `board`, `attention`, `ask`, `tasks`, `queue`, `automations`, `time`, `settings`). `Dest.badge` carries the attention count (tone `danger`) or the Sessions count (tone `danger` or `info`) when there is one.
+- `Nav` lists the destinations in navigation order: `bar` is what the tab bar shows, `more` the rest. `Dest.id` is the destination id (`code`, `projects`, `attention`, `board`, `automations`, `tasks`, `queue`, `time`, `settings`). `Dest.badge` carries the attention count (tone `danger`) or the Sessions count (tone `danger` or `info`) when there is one.
 - `Route.tab` is `chain[0].key`: a destination id from `Nav.bar`, or `"more"` for a destination under More and for a path outside every stack rule. `chain[0]` is the tab's root and the rest are the screens pushed on it. A key is stable across answers (`session:<id>`, `task:<id>`, `settings:hosts`, ...).
 - A `SessionSection` has a `tone` and a `status` (its heading's pill) only when the list is grouped by status. An `AttentionList` has only the groups that have rows, in display order (Needs input, Failed, Plans, Ready for review, then the rest).
-- `SessionRow.path` is `/code/<id>`; `AttentionRow.detailPath` is `/attention?item=<key>` or `/attention?batch=<key>`, which the app pushes as a web screen.
+- `SessionRow.path` is `/code/<id>`, with `?interaction=<id>` for a waiting request; `AttentionRow.detailPath` is `/attention?item=<key>` or `/attention?batch=<key>`, which the app pushes as a web screen.
 - `Chrome.title` is the screen's plain-text title (`titleText`, else its title when that is a string); `symbol` is an SF Symbol name, or `null` when the action has only a label; `badge` is a dot (`true`) or a count; `checked` is `null` for an item that is not a toggle. `primary` is the screen's primary action. `tabBar: "hidden"` asks the app to hide its tab bar for the screen (a task, an automation editor, a session).

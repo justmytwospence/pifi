@@ -1311,23 +1311,18 @@ export function questionToolCalls(
 }
 
 /**
- * The entries the transcript draws. A pending interaction is answered in the dock, so its row is
- * dropped unless `keepsRow` says it still has one (a plan's text). Suggestions show in the
- * composer. A tool row is dropped when its view says `hide` or a question stands for the call.
+ * The entries the transcript draws. Suggestions show in the composer. A tool row is dropped when
+ * its view says `hide` or a question stands for the call, unless the call failed.
  */
 export function transcriptEntries(
   entries: TimelineEntry[],
-  pending: Interaction[],
-  keepsRow: (i: Interaction) => boolean,
   hiddenToolCalls: ReadonlySet<string> = new Set(),
 ): TimelineEntry[] {
-  const docked = new Set(pending.filter((i) => !keepsRow(i)).map((i) => i.id));
   return entries.filter((e) => {
-    if (e.type === "interaction") return !docked.has(e.interaction.id);
     if (e.type !== "item") return true;
-    if (e.item.kind === "interaction") return !docked.has(e.item.data.interactionId);
     if (e.item.kind === "tool") {
-      return e.item.data.view?.hide !== true && !hiddenToolCalls.has(e.item.data.toolCallId);
+      const d = e.item.data;
+      return d.status === "error" || (d.view?.hide !== true && !hiddenToolCalls.has(d.toolCallId));
     }
     return !(e.item.kind === "system" && e.item.data.suggestion === true);
   });
@@ -1471,13 +1466,13 @@ function turnIsOpen(turn: TimelineEntry[], busy: boolean): boolean {
 }
 
 /**
- * Collapse the tool calls and thinking of each finished turn into one "work" entry. Interactions,
- * subagents, notices, system and user items, tool calls with images and the turn's final reply
- * never fold.
+ * Collapse each turn's tool calls, thinking and interim text into one "work" entry. Interactions,
+ * subagents, notices, system and user items, failed calls, calls with images or an adapter's card
+ * and the turn's final reply never fold.
  *
- * The last turn stays open while the session is busy or anything in it is still streaming:
- * "normal" shows it unfolded, "summary" folds what it has done so far into one live entry (its
- * tool calls, thinking, and the text Pi wrote before a tool call). "detailed" folds nothing.
+ * The last turn is live while the session is busy or anything in it is still streaming: its
+ * activity is one line too, with whatever follows its last tool call in view. "detailed" folds
+ * nothing.
  */
 export function foldTimeline(
   entries: TimelineEntry[],
@@ -1495,10 +1490,6 @@ export function foldTimeline(
     const first = turn[0];
     const startsWithUser = first?.type === "item" && first.item.kind === "user";
     const live = idx === turns.length - 1 && turnIsOpen(turn, busy);
-    if (live && level !== "summary") {
-      out.push(...turn);
-      return;
-    }
     let lastAssistant = -1;
     let lastTool = -1;
     turn.forEach((e, i) => {
@@ -1508,12 +1499,19 @@ export function foldTimeline(
     });
     const foldable = new Set<number>();
     turn.forEach((e, i) => {
+      // Arguments and output arriving before their item are activity, not a reply.
+      if (e.type === "stream" && live && !e.stream.text) foldable.add(i);
       if (e.type !== "item") return;
       const k = e.item.kind;
       // A finished turn keeps its last reply; a running one keeps whatever follows its last tool.
       const interim = k === "assistant" && (live ? i < lastTool : i !== lastAssistant);
-      // A tool call with images stays out of the fold: the images are the point.
-      if ((k === "tool" && !hasMedia(e.item)) || k === "thinking" || interim) foldable.add(i);
+      // Failures and artifacts (images, an adapter's card) stay in view.
+      const activity =
+        e.item.kind === "tool" &&
+        e.item.data.status !== "error" &&
+        !e.item.data.card &&
+        !hasMedia(e.item);
+      if (activity || k === "thinking" || interim) foldable.add(i);
     });
     const folded = turn.filter((_, i) => foldable.has(i));
     if (!folded.some(isToolEntry)) {

@@ -1,6 +1,7 @@
 import {
   type ContributionPlacement,
   type Panel,
+  type Session,
   type TrackerIcon,
   type TrackerRole,
   type TrackerTone,
@@ -22,8 +23,9 @@ import {
   SquareTerminal,
   Zap,
 } from "lucide-react";
-import { Fragment, useEffect, useState } from "react";
-import { Sheet } from "../../components/ui/Overlay";
+import { Fragment, useEffect, useId, useState } from "react";
+import { create } from "zustand";
+import { ConfirmDialog, Sheet } from "../../components/ui/Overlay";
 import { Popover, type PopoverTriggerProps } from "../../components/ui/Popover";
 import { Spinner } from "../../components/ui/Spinner";
 import { toast } from "../../components/ui/Toast";
@@ -37,6 +39,7 @@ import { codeApi } from "./api";
 import { useCodeContext } from "./context";
 import { type SessionContext, useSessionContext } from "./hooks";
 import { isLive } from "./model";
+import { offerSignals, shellCommandOf } from "./terminalKeys";
 
 export function useAdapterSlot(
   sessionId: string | null | undefined,
@@ -49,22 +52,79 @@ export function trackerRole(panel: Panel): TrackerRole {
   return panel.contribution?.tracker?.role ?? "activity";
 }
 
-export function useFooterTrackers(sessionId: string | null | undefined): {
-  activity: Panel[];
-  controls: Panel[];
-  metrics: Panel[];
-} {
-  const panels = useAdapterSlot(sessionId, "composer.tracker");
-  const activity: Panel[] = [];
-  const controls: Panel[] = [];
-  const metrics: Panel[] = [];
-  for (const p of panels) {
-    const role = trackerRole(p);
-    if (role === "control") controls.push(p);
-    else if (role === "metric") metrics.push(p);
-    else activity.push(p);
+/** A suggested next message, or a shell command, offered for this session. */
+export interface ComposerOffer {
+  key: string;
+  text: string;
+  kind: "prompt" | "command";
+  /** The raw shell command when the offer is for a terminal, else null. */
+  command: string | null;
+  /**
+   * `composer.suggestions.v2`: input for Pi's terminal that puts the command in its editor. Without
+   * it or `submit` a command can only be copied.
+   */
+  accept?: string;
+  /** Input for Pi's terminal that submits the accepted command. */
+  submit?: string;
+  adapterId?: string;
+  actionId?: string;
+}
+
+/** Dismissed once, dismissed wherever the offer shows (composer and terminal). */
+const useDismissedOffers = create<{
+  keys: ReadonlySet<string>;
+  dismiss: (key: string) => void;
+}>((set) => ({
+  keys: new Set(),
+  dismiss: (key) => set((s) => ({ keys: new Set(s.keys).add(key) })),
+}));
+
+/**
+ * The offer to show: the adapter's `composer.suggestion`, else the transcript's `legacy` one.
+ * One published before the extensions were reloaded is stale and not offered.
+ */
+export function useComposerOffer(
+  session: Pick<Session, "id" | "adapterGeneration">,
+  legacy?: string | null,
+): { offer: ComposerOffer | null; dismiss: (key: string) => void } {
+  const panels = useAdapterSlot(session.id, "composer.suggestion");
+  const dismissed = useDismissedOffers((s) => s.keys);
+  const dismiss = useDismissedOffers((s) => s.dismiss);
+  const panel = panels.find(
+    (p) =>
+      p.contribution?.suggestion?.text &&
+      !isAdapterViewStale(p.adapterGeneration, session.adapterGeneration),
+  );
+  const published = panel?.contribution?.suggestion;
+  let offer: ComposerOffer | null = null;
+  if (panel?.contribution && published) {
+    const kind = published.kind ?? "prompt";
+    const command = shellCommandOf(kind, published.text);
+    offer = {
+      key: JSON.stringify([
+        session.id,
+        panel.adapterId,
+        panel.contribution.id,
+        panel.updatedAt,
+        published.text,
+      ]),
+      text: published.text,
+      kind,
+      command,
+      ...(command === null ? {} : offerSignals(published)),
+      adapterId: panel.adapterId,
+      actionId: panel.contribution.actionId,
+    };
+  } else if (legacy) {
+    const kind = legacy.startsWith("/") || /^!!?i\s/.test(legacy) ? "command" : "prompt";
+    offer = {
+      key: JSON.stringify([session.id, legacy]),
+      text: legacy,
+      kind,
+      command: shellCommandOf(kind, legacy),
+    };
   }
-  return { activity, controls, metrics };
+  return { offer: offer && !dismissed.has(offer.key) ? offer : null, dismiss };
 }
 
 /** Navigator/sidebar and composer contributions only render for the selected session. */
@@ -238,22 +298,96 @@ export function composerRow(
     .map((x) => x.item);
 }
 
-/** Every tracker, control, metric and pill above the composer, in one ordered row. */
-export function ComposerTrackerRow({ sessionId }: { sessionId: string }) {
-  const trackers = useAdapterSlot(sessionId, "composer.tracker");
-  const pills = useAdapterSlot(sessionId, "composer.pill");
-  const session = useSyncStore((s) => s.sessions[sessionId]);
-  const ctx = useSessionContext(session);
-  if (!ctx) return null;
+/** A tracker that says something is wrong or waits: shown without opening the summary. */
+export function isWarningTracker(panel: Panel): boolean {
+  const status = panel.contribution?.tracker?.status;
+  return status === "error" || status === "attention";
+}
+
+function RowItem({
+  ctx,
+  kind,
+  panel,
+}: {
+  ctx: SessionContext;
+  kind: ComposerRowKind;
+  panel: Panel;
+}) {
+  if (kind === "control") return <FooterControlChip ctx={ctx} panel={panel} />;
+  if (kind === "metric") return <FooterMetricItem ctx={ctx} panel={panel} chip />;
+  if (kind === "pill") return <AdapterPill ctx={ctx} panel={panel} chip />;
+  return <TrackerPill ctx={ctx} panel={panel} />;
+}
+
+/**
+ * What plugins report and the session's settings, behind one summary above the composer.
+ * Warnings show beside the summary, and only there.
+ */
+export function ComposerActivity({
+  ctx,
+  open,
+  onOpenChange,
+  hidden,
+  settings,
+}: {
+  ctx: SessionContext;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  hidden?: boolean;
+  /** Model, effort and the like, shown in the opened summary. */
+  settings?: React.ReactNode;
+}) {
+  const trackers = useAdapterSlot(ctx.session.id, "composer.tracker");
+  const pills = useAdapterSlot(ctx.session.id, "composer.pill");
+  const id = useId();
+  const row = composerRow(trackers, pills);
+  if (row.length === 0 && !settings) return null;
+  const warnings = row.filter((x) => x.kind !== "pill" && isWarningTracker(x.panel));
+  const rest = row.filter((x) => !warnings.includes(x));
+  const running = isLive(ctx.session)
+    ? rest.filter((x) => x.panel.contribution?.tracker?.status === "running").length
+    : 0;
+  const key = (p: Panel) => JSON.stringify([p.adapterId, p.contribution?.id]);
   return (
-    <section aria-label="Trackers" className="contents">
-      {composerRow(trackers, pills).map(({ kind, panel }) => {
-        const key = JSON.stringify([panel.adapterId, panel.contribution?.id]);
-        if (kind === "control") return <FooterControlChip key={key} ctx={ctx} panel={panel} />;
-        if (kind === "metric") return <FooterMetricItem key={key} ctx={ctx} panel={panel} chip />;
-        if (kind === "pill") return <AdapterPill key={key} ctx={ctx} panel={panel} chip />;
-        return <TrackerPill key={key} ctx={ctx} panel={panel} />;
-      })}
+    <section
+      aria-label="Trackers"
+      data-testid="tracker-bar"
+      className={cn("flex min-w-0 shrink-0 flex-col gap-1.5", hidden && "hidden")}
+    >
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+        {(rest.length > 0 || settings) && (
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-controls={open ? id : undefined}
+            onClick={() => onOpenChange(!open)}
+            className="tap inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded-full px-2 text-xs text-muted transition-colors hover:bg-surface-2 hover:text-text"
+          >
+            {running > 0 && <Spinner className="size-3 text-info" />}
+            <span>Activity</span>
+            {running > 0 && <span className="tabular-nums">{running} running</span>}
+            <ChevronDown
+              aria-hidden
+              className={cn("size-3 shrink-0 opacity-60", open && "rotate-180")}
+            />
+          </button>
+        )}
+        {warnings.map(({ kind, panel }) => (
+          <RowItem key={key(panel)} ctx={ctx} kind={kind} panel={panel} />
+        ))}
+      </div>
+      {open && (rest.length > 0 || settings) && (
+        <div
+          id={id}
+          data-testid="activity-detail"
+          className="flex min-w-0 flex-wrap items-center gap-1.5"
+        >
+          {rest.map(({ kind, panel }) => (
+            <RowItem key={key(panel)} ctx={ctx} kind={kind} panel={panel} />
+          ))}
+          {settings}
+        </div>
+      )}
     </section>
   );
 }
@@ -268,6 +402,8 @@ function QuickActionButton({
   action: NonNullable<NonNullable<Panel["contribution"]>["tracker"]>["quickAction"];
 }) {
   const [busy, setBusy] = useState(false);
+  // The generation a destructive action was asked about: a reload withdraws the question.
+  const [confirming, setConfirming] = useState<{ generation: string | undefined } | null>(null);
   if (!action) return null;
   const stale = isAdapterViewStale(panel.adapterGeneration, ctx.session.adapterGeneration);
   const disabled =
@@ -276,8 +412,10 @@ function QuickActionButton({
     ctx.session.readOnly ||
     ctx.session.archivedAt !== null ||
     ctx.link !== "connected";
+  const asking = !!confirming && confirming.generation === panel.adapterGeneration && !stale;
   const run = async () => {
     if (disabled) return;
+    setConfirming(null);
     setBusy(true);
     try {
       toastOutcome(
@@ -295,11 +433,14 @@ function QuickActionButton({
       setBusy(false);
     }
   };
-  return (
+  const button = (
     <button
       type="button"
       disabled={disabled}
-      onClick={() => void run()}
+      onClick={() => {
+        if (action.tone === "danger") setConfirming({ generation: panel.adapterGeneration });
+        else void run();
+      }}
       className={cn(
         "inline-flex h-6 shrink-0 items-center rounded-full px-2 text-caption font-medium transition-colors disabled:opacity-50",
         action.tone === "danger"
@@ -311,6 +452,20 @@ function QuickActionButton({
     >
       {action.label}
     </button>
+  );
+  if (action.tone !== "danger") return button;
+  return (
+    <>
+      {button}
+      <ConfirmDialog
+        open={asking}
+        onClose={() => setConfirming(null)}
+        title={`${action.label}?`}
+        description={panel.title}
+        confirmLabel={action.label}
+        onConfirm={() => void run()}
+      />
+    </>
   );
 }
 

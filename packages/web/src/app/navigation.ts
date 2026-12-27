@@ -2,6 +2,7 @@ import type { NoticeCounts } from "@pifi/protocol";
 import {
   Bell,
   Compass,
+  FolderGit2,
   Hourglass,
   ListChecks,
   type LucideIcon,
@@ -12,11 +13,11 @@ import {
   Workflow,
 } from "lucide-react";
 import type { Tone } from "../components/ui/Badge";
-import { usePrefs } from "../prefs";
 import { ASK_NAV_LABEL } from "./ask";
 
 export type NavId =
   | "code"
+  | "projects"
   | "board"
   | "attention"
   | "ask"
@@ -47,6 +48,14 @@ export const DESTINATIONS: Record<NavId, Destination> = {
     match: ["/code"],
     badge: "sessions",
   },
+  projects: {
+    id: "projects",
+    to: "/projects",
+    label: "Projects",
+    description: "Repositories and worktrees on every host",
+    icon: FolderGit2,
+    match: ["/projects"],
+  },
   board: {
     id: "board",
     to: "/board",
@@ -58,7 +67,7 @@ export const DESTINATIONS: Record<NavId, Destination> = {
   attention: {
     id: "attention",
     to: "/attention",
-    label: "Attention",
+    label: "Activity",
     description: "Questions, failures and reviews",
     icon: Bell,
     match: ["/attention"],
@@ -129,6 +138,7 @@ export function sessionsBadgeItems(
 
 export const DEFAULT_NAV_ORDER: NavId[] = [
   "code",
+  "projects",
   "board",
   "attention",
   "ask",
@@ -160,24 +170,32 @@ export function normalizeNav(order: unknown, bar: unknown): { order: NavId[]; ba
 }
 
 export interface NavLayout {
-  /** Every destination in the chosen order (the desktop rail). */
+  /** Every advertised destination. */
   all: Destination[];
-  /** The phone's bottom bar, before More. */
+  /** The labeled destinations of the bottom bar and the rail, before More. */
   bar: Destination[];
-  /** Under More on the phone. */
+  /** Under More. */
   more: Destination[];
 }
 
-export function navLayout(order: unknown, bar: unknown): NavLayout {
-  const n = normalizeNav(order, bar);
-  const all = n.order.map((id) => DESTINATIONS[id]);
-  return { all, bar: all.slice(0, n.bar), more: all.slice(n.bar) };
+/** The More page's groups. `/ask` stays addressable but is not advertised. */
+export const MORE_GROUPS: { label: string; ids: NavId[] }[] = [
+  { label: "Activity & review", ids: ["attention", "board"] },
+  { label: "Automation", ids: ["automations", "tasks", "queue"] },
+  { label: "Manage", ids: ["time", "settings"] },
+];
+
+const BAR: Destination[] = [DESTINATIONS.code, DESTINATIONS.projects];
+const MORE: Destination[] = MORE_GROUPS.flatMap((g) => g.ids.map((id) => DESTINATIONS[id]));
+const LAYOUT: NavLayout = { all: [...BAR, ...MORE], bar: BAR, more: MORE };
+
+/** The fixed layout: a stored order or bar count from older versions is ignored, not deleted. */
+export function navLayout(): NavLayout {
+  return LAYOUT;
 }
 
 export function useNavLayout(): NavLayout {
-  const order = usePrefs((s) => s.navOrder);
-  const bar = usePrefs((s) => s.navBar);
-  return navLayout(order, bar);
+  return LAYOUT;
 }
 
 export function isActive(d: { match: string[] }, pathname: string): boolean {

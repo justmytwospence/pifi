@@ -7,33 +7,36 @@ import {
   BellOff,
   Bot,
   CircleDot,
+  CornerLeftUp,
   EllipsisVertical,
+  FileDiff,
   Hand,
   Info,
+  LayoutGrid,
   Link2,
-  ListTree,
+  MessageSquare,
   MessagesSquare,
   Pencil,
   Plus,
-  Server,
+  Share2,
   Square,
   SquareArrowOutUpRight,
   SquareKanban,
-  SquarePlay,
   Unlink2,
 } from "lucide-react";
 import { useMemo } from "react";
 import { Link, useNavigate } from "react-router";
 import { ASK_LABEL } from "../../app/ask";
-import { buttonClasses } from "../../components/ui/Button";
+import { Button } from "../../components/ui/Button";
 import { IconButton } from "../../components/ui/IconButton";
 import { Menu, type MenuItem } from "../../components/ui/Menu";
-import { SegmentedControl } from "../../components/ui/SegmentedControl";
-import { StatusChip, sessionRuntimeStatus } from "../../components/ui/StatusChip";
+import { StatusChip, type StatusInfo, sessionRuntimeStatus } from "../../components/ui/StatusChip";
+import { StatusDot } from "../../components/ui/StatusGlyph";
+import { toast } from "../../components/ui/Toast";
 import { cn } from "../../lib/cn";
+import { shareLink } from "../../lib/share";
 import { useSyncStore } from "../../sync/store";
 import { ATTENTION_ACTION_HELP } from "../attention/logic";
-import { RunOrigin } from "../automations/RunOrigin";
 import { openInClient } from "../clients/OpenInClient";
 import { startedByDesk, startedBySession } from "../desk/provenance";
 import { familyPills } from "../families/attentionFamily";
@@ -41,17 +44,15 @@ import { useFamilies } from "../families/useFamilies";
 import { canStep, useNavState } from "../keymap/navState";
 import { runAction } from "../keymap/runAction";
 import { usePalette } from "../palette/registry";
-import { type CodeViewContext, useCodeContext } from "./context";
-import { type SessionContext, useElementWidth } from "./hooks";
-import { AUTOMATION_LABEL, scopeNote, sessionNameTooltip } from "./model";
-import { useSessionName, useSessionPlace } from "./place";
-import { openQuickActions } from "./QuickActions";
+import type { InspectorTab } from "./context";
+import type { SessionContext } from "./hooks";
+import { AUTOMATION_LABEL, workspaceLabel } from "./model";
+import { useSessionPlace } from "./place";
 import type { SessionActions } from "./SessionActions";
-import type { Surface } from "./surface";
 
 /**
- * The header's family pills ("Started by", "Waiting on", "needs you"): a long title is cut, and in
- * a narrow column they give up room with the title, so neither runs over the row's end.
+ * The header's family pills ("Waiting on", "needs you"): a long title is cut, and in a narrow
+ * column they give up room with the title, so neither runs over the row's end.
  */
 const FAMILY_PILL = "max-w-48 min-w-12 shrink truncate rounded-full px-2 py-0.5 text-xs";
 
@@ -76,18 +77,6 @@ export function ControlChip({ ctx, className }: { ctx: SessionContext; className
   );
 }
 
-export function HostChip({ ctx }: { ctx: SessionContext }) {
-  return (
-    <span className="inline-flex h-6 min-w-0 items-center gap-1 rounded-md border border-border px-1.5 text-xs text-text [&>svg]:text-subtle">
-      <Server aria-hidden className="size-3.5 shrink-0" />
-      <span className="truncate">{ctx.hostName}</span>
-      {ctx.link !== "connected" && (
-        <StatusChip kind="host" value={ctx.link} size="sm" className="ml-1" />
-      )}
-    </span>
-  );
-}
-
 /** The open session's way to the others: in its own menu, not in every row's. */
 export function switchSessionItem(): MenuItem {
   return {
@@ -96,22 +85,6 @@ export function switchSessionItem(): MenuItem {
     icon: <MessagesSquare className="size-4" />,
     onSelect: () => usePalette.getState().openSessions(),
   };
-}
-
-/** The commands named for this project's worktrees, in Details. */
-export function quickActionsItem(
-  ctx: SessionContext,
-  openInspector: CodeViewContext["openInspector"],
-): MenuItem[] {
-  if (!ctx.workspace || !openInspector) return [];
-  return [
-    {
-      id: "quick-actions",
-      label: "Quick Actions",
-      icon: <SquarePlay className="size-4" />,
-      onSelect: () => openQuickActions(openInspector),
-    },
-  ];
 }
 
 const HISTORY = [
@@ -135,7 +108,7 @@ export function useSessionHistory() {
   }));
 }
 
-/** The steps that go somewhere, as menu items, where the header has no room for buttons. */
+/** The steps that go somewhere, as menu items. */
 export function historyItems(steps: ReturnType<typeof useSessionHistory>): MenuItem[] {
   return steps
     .filter((s) => !s.disabled)
@@ -258,36 +231,88 @@ export function sessionMenuItems(
   ];
 }
 
-/** Desktop/compact conversation header: identity, status, control state and actions. */
-export function ConversationHeader({
+/** What a session's bar shows and offers, the same for every width. */
+export interface SessionHeaderModel {
+  title: string;
+  status: StatusInfo;
+  /** Repository, branch and host, once. */
+  place: string;
+  changed: number;
+  /** Null without a workspace: there is nothing to review. */
+  onChanges: (() => void) | null;
+  onTools: () => void;
+  menu: MenuItem[];
+  /** The switches among `menu`'s items, for a phone's Details. */
+  options: MenuItem[];
+}
+
+/** "repo · branch · host", with the host's connection when it is not there. */
+export function placeLine(ctx: SessionContext): string {
+  const { session, project, workspace } = ctx;
+  const branch = workspaceLabel(workspace, session.cwd);
+  const host = ctx.link === "connected" ? ctx.hostName : `${ctx.hostName} (${ctx.link})`;
+  return [...new Set([project?.name.trim(), branch, host])].filter(Boolean).join(" · ");
+}
+
+/**
+ * The session's name, state and place, and what its overflow menu holds: the ways to other
+ * sessions first, then this one's own actions. Views and tools are in Tools, not here.
+ */
+export function useSessionHeader({
   ctx,
   actions,
-  surface,
   outputItem,
-  onOpenTree,
+  openTab,
 }: {
   ctx: SessionContext;
   actions: SessionActions;
-  /** Chat/Terminal switch, shown when the session has a terminal. */
-  surface?: { value: Surface; onChange: (v: Surface) => void } | null;
-  outputItem: MenuItem;
-  onOpenTree?: () => void;
-}) {
+  /** Expand or collapse tool output; null while the conversation is not shown. */
+  outputItem: MenuItem | null;
+  openTab: (tab: InspectorTab) => void;
+}): SessionHeaderModel {
   const { session, task } = ctx;
-  const name = useSessionName(session);
   const navigate = useNavigate();
-  const scopes = useSyncStore((st) => st.scopes);
-  const [ref, width] = useElementWidth<HTMLElement>();
-  const place = useSessionPlace(session);
-  const note = scopeNote(place, session);
-  const narrow = width > 0 && width < 640;
   const steps = useSessionHistory();
-  const { openInspector } = useCodeContext();
-  const menuItems: MenuItem[] = [
+  const scopes = useSyncStore((st) => st.scopes);
+  const { issue } = useSessionPlace(session);
+  const byDesk = useSyncStore((st) => startedByDesk(session, st.sessions, st.tasks) !== null);
+  const parentId = startedBySession(session);
+  const parentTitle = useSyncStore((st) =>
+    parentId ? (st.sessions[parentId]?.title ?? "another session") : null,
+  );
+  const title = session.title.trim() || "Untitled session";
+  const share = async () => {
+    const out = await shareLink({
+      title,
+      url: `${window.location.origin}/code/${encodeURIComponent(session.id)}`,
+    });
+    if (out === "copied") toast.success("Link copied");
+  };
+  const own = sessionMenuItems(ctx, actions, Object.values(scopes));
+  const menu: MenuItem[] = [
     switchSessionItem(),
-    ...(narrow ? historyItems(steps) : []),
-    ...quickActionsItem(ctx, openInspector),
-    ...(narrow && task
+    ...historyItems(steps),
+    ...(parentId
+      ? [
+          {
+            id: "starter",
+            label: `Started by ${parentTitle}`,
+            icon: <CornerLeftUp className="size-4" />,
+            onSelect: () => navigate(`/code/${encodeURIComponent(parentId)}`),
+          },
+        ]
+      : []),
+    ...(byDesk
+      ? [
+          {
+            id: "started-by-desk",
+            label: `Started from ${ASK_LABEL}`,
+            icon: <CornerLeftUp className="size-4" />,
+            onSelect: () => navigate("/ask"),
+          },
+        ]
+      : []),
+    ...(task
       ? [
           {
             id: "task",
@@ -297,8 +322,24 @@ export function ConversationHeader({
           },
         ]
       : []),
-    ...(surface?.value === "terminal" ? [] : [outputItem]),
-    // The composer has the Stop button; this one also works in the Terminal surface.
+    ...(issue
+      ? [
+          {
+            id: "issue",
+            label: `Open issue #${issue.number}`,
+            icon: <CircleDot className="size-4" />,
+            onSelect: () => window.open(issue.url, "_blank", "noreferrer"),
+          },
+        ]
+      : []),
+    {
+      id: "share",
+      label: "Share link",
+      icon: <Share2 className="size-4" />,
+      onSelect: () => void share(),
+    },
+    ...(outputItem ? [outputItem] : []),
+    // The message box has Stop too; this one also works over the terminal.
     ...(actions.canStop
       ? [
           {
@@ -310,13 +351,25 @@ export function ConversationHeader({
           },
         ]
       : []),
-    ...sessionMenuItems(ctx, actions, Object.values(scopes)),
+    ...own,
   ];
-  const byDesk = useSyncStore((st) => startedByDesk(session, st.sessions, st.tasks) !== null);
-  const parentId = startedBySession(session);
-  const parentTitle = useSyncStore((st) =>
-    parentId ? (st.sessions[parentId]?.title ?? null) : null,
-  );
+  return {
+    title,
+    status: sessionRuntimeStatus(session),
+    place: placeLine(ctx),
+    changed: ctx.workspace?.git.changedFiles ?? 0,
+    onChanges: ctx.workspace ? () => openTab("changes") : null,
+    onTools: () => openTab("tools"),
+    menu,
+    options: own.filter((i) => i.kind === "checkbox"),
+  };
+}
+
+export const changesLabel = (changed: number) =>
+  changed > 0 ? `Changes, ${changed} ${changed === 1 ? "file" : "files"}` : "Changes";
+
+/** Whom this session waits on, and which session it started needs you: only while it is so. */
+function FamilyPills({ session }: { session: SessionContext["session"] }) {
   const sessions = useSyncStore((st) => st.sessions);
   const attention = useSyncStore((st) => st.attention);
   const families = useFamilies(session.lastActivityAt);
@@ -324,159 +377,117 @@ export function ConversationHeader({
     () => familyPills(session, sessions, families, attention),
     [session, sessions, families, attention],
   );
-  // One row: what does not fit is in the inspector's Details and in Session info.
-  const wide = (min: number) => width === 0 || width >= min;
   return (
-    <header
-      ref={ref}
-      className="flex min-w-0 shrink-0 items-center gap-2 border-b border-border bg-bg px-4 py-2 short:py-1"
-    >
-      {!narrow && (
-        <div className="-ml-1.5 flex shrink-0 items-center">
-          {steps.map(({ id, label, Icon, disabled, onSelect }) => (
-            <IconButton
-              key={id}
-              label={label}
-              icon={<Icon className="size-4" />}
-              disabled={disabled}
-              onClick={onSelect}
-            />
-          ))}
-        </div>
-      )}
-      {/* The title and its state read together; where it runs is a row of facts at the far end. */}
-      <div className="flex min-w-24 flex-[1_1_16rem] items-center gap-2.5">
-        {/* A shrink factor below 1 leaves overflow when the title is the only shrinking item. */}
-        <h1
-          className="min-w-0 truncate text-base font-semibold"
-          title={sessionNameTooltip(name, session.title)}
-        >
-          {name.header}
-        </h1>
-        <StatusChip
-          kind="custom"
-          status={sessionRuntimeStatus(session)}
-          size="sm"
-          className="shrink-0"
-        />
-        <ControlChip ctx={ctx} className="shrink-0" />
-        {byDesk && (
+    <>
+      {waitingOn &&
+        (waitingOn.to ? (
           <Link
-            to="/ask"
-            data-testid="started-by-desk"
-            className="shrink-0 rounded-full border border-border px-2 py-0.5 text-xs text-muted hover:text-text"
+            to={waitingOn.to}
+            data-testid="waiting-on"
+            title={waitingOn.title}
+            className={cn(WAITING_PILL, "text-muted hover:text-text")}
           >
-            Started from {ASK_LABEL}
+            {waitingOn.label}
           </Link>
-        )}
-        {/* The least urgent pill: a narrow header leaves it to the Sessions tab when another shows. */}
-        {parentId && (wide(560) || (!waitingOn && !childNeedsInput)) && (
-          <Link
-            to={`/code/${parentId}`}
-            data-testid="started-by-session"
-            title={`Started by ${parentTitle ?? "another session"}`}
-            className={cn(FAMILY_PILL, "border border-border text-muted hover:text-text")}
-          >
-            Started by {parentTitle ?? "another session"}
-          </Link>
-        )}
-        {/* Narrow headers keep it unless the more urgent "needs you" pill takes the room. */}
-        {waitingOn &&
-          (wide(760) || !childNeedsInput) &&
-          (waitingOn.to ? (
-            <Link
-              to={waitingOn.to}
-              data-testid="waiting-on"
-              title={waitingOn.title}
-              className={cn(WAITING_PILL, "text-muted hover:text-text")}
-            >
-              {waitingOn.label}
-            </Link>
-          ) : (
-            <span
-              data-testid="waiting-on"
-              title={waitingOn.title}
-              className={cn(WAITING_PILL, "text-muted")}
-            >
-              {waitingOn.label}
-            </span>
-          ))}
-        {childNeedsInput && (
-          <Link
-            to={childNeedsInput.to}
-            data-testid="child-needs-input"
-            title={childNeedsInput.title}
-            className={cn(FAMILY_PILL, "bg-warning-soft font-medium text-warning hover:underline")}
-          >
-            {childNeedsInput.label}
-          </Link>
-        )}
-        {/* The run that created the session; its settings link where there is no run. */}
-        <RunOrigin task={task} sessionId={session.id} compact={!wide(900)} />
-      </div>
-      <div
-        data-testid="session-meta"
-        className="flex min-w-0 shrink items-center justify-end gap-x-1.5"
-      >
-        {(wide(760) || ctx.link !== "connected") && <HostChip ctx={ctx} />}
-        {place.issue && wide(760) && (
-          <a
-            data-testid="session-issue"
-            href={place.issue.url}
-            target="_blank"
-            rel="noreferrer"
-            title={place.issue.title}
-            className="inline-flex h-6 min-w-0 items-center gap-1 rounded-md border border-border px-1.5 text-xs text-text [&>svg]:text-subtle shrink-0 hover:bg-surface-2"
-          >
-            <CircleDot aria-hidden className="size-3.5 shrink-0" />
-            <span className="sr-only">Issue </span>#{place.issue.number}
-          </a>
-        )}
-        {note && (
+        ) : (
           <span
-            data-testid="scope-note"
-            title={note.title}
-            className="shrink-0 text-xs text-subtle"
+            data-testid="waiting-on"
+            title={waitingOn.title}
+            className={cn(WAITING_PILL, "text-muted")}
           >
-            {note.label}
+            {waitingOn.label}
           </span>
-        )}
-      </div>
-      {task && !narrow && (
+        ))}
+      {childNeedsInput && (
         <Link
-          to={`/tasks/${encodeURIComponent(task.id)}`}
-          className={buttonClasses("ghost", "sm")}
-          title={`Open linked task: ${task.title}`}
+          to={childNeedsInput.to}
+          data-testid="child-needs-input"
+          title={childNeedsInput.title}
+          className={cn(FAMILY_PILL, "bg-warning-soft font-medium text-warning hover:underline")}
         >
-          <SquareKanban aria-hidden className="size-4" />
-          Task
+          {childNeedsInput.label}
         </Link>
       )}
-      {surface && (
-        <SegmentedControl<Surface>
-          label="Session surface"
-          value={surface.value}
-          onChange={surface.onChange}
-          options={[
-            { value: "chat", label: "Chat" },
-            { value: "terminal", label: "Terminal" },
-          ]}
-        />
-      )}
-      {onOpenTree && (
-        <IconButton
-          label="Conversation tree"
-          icon={<ListTree className="size-4" />}
-          onClick={onOpenTree}
-        />
-      )}
-      <Menu
-        label="Session menu"
-        items={menuItems}
-        trigger={(p) => (
-          <IconButton {...p} label="Session menu" icon={<EllipsisVertical className="size-4" />} />
+    </>
+  );
+}
+
+/**
+ * The bar over a conversation on wide layouts: its title, then its state and where it runs, and
+ * three actions. A phone declares the same model to its `Screen`.
+ */
+export function ConversationHeader({
+  ctx,
+  header,
+  onChat,
+}: {
+  ctx: SessionContext;
+  header: SessionHeaderModel;
+  /** The terminal shows: back to the conversation. */
+  onChat?: (() => void) | null;
+}) {
+  const { session } = ctx;
+  const { title, status, place, changed, onChanges, onTools, menu } = header;
+  return (
+    <header className="flex min-w-0 shrink-0 items-center gap-3 border-b border-border bg-bg px-4 py-2 short:py-1">
+      <div className="min-w-0 flex-1 short:flex short:items-center short:gap-3">
+        <div className="flex min-w-0 items-center gap-2">
+          {/* A shrink factor below 1 leaves overflow when the title is the only shrinking item. */}
+          <h1 className="min-w-0 truncate text-base font-semibold" title={title}>
+            {title}
+          </h1>
+          <FamilyPills session={session} />
+        </div>
+        <p
+          data-testid="session-meta"
+          title={place}
+          className="flex min-w-0 items-center gap-1.5 text-xs text-muted"
+        >
+          <span aria-hidden className="contents">
+            <StatusDot status={status} />
+          </span>
+          <span className="shrink-0">{status.label}</span>
+          <span className="min-w-0 truncate">· {place}</span>
+        </p>
+      </div>
+      <div className="flex shrink-0 items-center gap-1">
+        {onChat && (
+          <Button size="sm" icon={<MessageSquare className="size-4" />} onClick={onChat}>
+            Back to chat
+          </Button>
         )}
-      />
+        {onChanges && (
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-label={changesLabel(changed)}
+            icon={<FileDiff className="size-4" />}
+            onClick={onChanges}
+          >
+            Changes
+            {changed > 0 && <span className="text-muted tabular-nums">{changed}</span>}
+          </Button>
+        )}
+        <Button
+          size="sm"
+          variant="ghost"
+          icon={<LayoutGrid className="size-4" />}
+          onClick={onTools}
+        >
+          Tools
+        </Button>
+        <Menu
+          label="Session menu"
+          items={menu}
+          trigger={(p) => (
+            <IconButton
+              {...p}
+              label="Session menu"
+              icon={<EllipsisVertical className="size-4" />}
+            />
+          )}
+        />
+      </div>
     </header>
   );
 }

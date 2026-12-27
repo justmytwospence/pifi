@@ -1,19 +1,21 @@
 # PiFi
 
-**A self-hosted home for [Pi](https://github.com/earendil-works/pi) coding agents: run them on your own machines, follow every session from your phone, your browser or your terminal.**
+**Start [Pi](https://github.com/earendil-works/pi) in a terminal. Answer it from your phone. Come back to the same conversation.**
 
 Website and documentation: **https://pifi-site.pages.dev**
 
-A coding agent has to run where your repositories, toolchains and logins are. You are not always sitting in front of that machine. PiFi keeps the agents where the work is and a coordinator you run yourself in the middle, so you can start a session from your phone, answer its question from your laptop, take over in a terminal, and get one notification when the result is ready. Every client looks at the same live session, and closing one never stops the work.
+PiFi is self-hosted. Your machines keep their repositories, tools, Pi extensions and model logins. One coordinator keeps track of the work and delivers [notifications](docs/notifications.md).
+
+- **Sessions** groups work into Needs you, Working and Recent. A question opens at the request that raised it.
+- **Projects** shows each repository by host, checkout and worktree. Open its current conversation or start another deliberately.
+- **On iPhone**, install the site on your Home Screen and enable notifications under More. Web Push uses the installed app, not the TestFlight wrapper.
 
 ## Why PiFi
 
 - **A coordinator you host.** One Docker container is the control plane; your laptops and servers are hosts that dial out, with no open ports. No vendor account, relay or transcript store in the path. [Deployment](docs/deployment.md), [Compose recipes](docs/docker-compose.md).
-- **Built for Pi, all the way down.** One agent, on purpose, so its dialogs, plugins and TUI become real interface instead of a wrapped terminal. [Terminal sessions](docs/terminal-sessions.md), [compatibility](docs/compatibility.md).
-- **Your Pi plugins become the UI.** An adapter, owned by the plugin it serves, turns that plugin's questions and state into forms, panels, trackers and tool cards in every client. [Adapters](docs/adapters.md), [who owns what](docs/plugin-boundaries.md).
+- **Terminal and phone, one Pi.** [Start an interactive session](docs/terminal-sessions.md) with `pifi run` and use the same running Pi from a browser. A plugin can describe its own questions as [portable controls](docs/adapters.md#portable-dialogs). Terminal drawing code alone does not give PiFi a form to show.
 - **Automations that finish work.** Schedules, webhooks and watched GitHub issues start work across projects or a scope; each item runs on its own branch and goes as far as its project allows (a plan, commits, a pushed branch, a draft pull request), never further. [Automations](docs/automations.md).
-- **Ask PiFi.** An overseer session across every project that reads PiFi's state, wakes on failures and reviews, and acts only through PiFi, asking before it starts or stops anything. [Ask PiFi](docs/overseer.md).
-- **A UI worth living in.** Light and dark themes, a per-session inspector (diffs, commit graph, files, pull request and checks, MCP), and a phone app that is a real mobile layout. [Sessions](docs/sessions.md).
+- **Conversation first.** Use Changes to review work and Tools for files, jobs, other sessions and extension controls. [Sessions](docs/sessions.md).
 - **Notifications with manners.** One per session, updated in place; computers first, phones only once you have stepped away, cleared once you have seen it. [Notifications](docs/notifications.md).
 - **Every client, one session.** The web app, your phone, `pifi tui`, and herdr, tmux, Zellij or Rex sessions that mirror a project or a scope as a tab per branch; other multiplexers join as client modules. [Clients](docs/clients.md), [modules](docs/modules.md).
 - **It plugs into your work where it lives.** GitHub issues, pull requests, checks and Projects boards drive a Board of branches; each gets a worktree and follows its pull request to Merged. [The Board](docs/board.md), [scopes](docs/scopes.md).
@@ -101,7 +103,7 @@ Details: [docs/auth.md](docs/auth.md) and the [privilege model](docs/deployment.
 
 ## Status
 
-PiFi is young and moving quickly. It is tested against Pi `>=1.4.0 <1.11.0` ([compatibility](docs/compatibility.md)), runs on macOS and Linux hosts, and is MIT licensed. What has and has not been verified is in [the acceptance report](docs/acceptance-report.md).
+PiFi is young and moving quickly. It is tested against Pi `>=1.4.0 <1.12.0` ([compatibility](docs/compatibility.md)), runs on macOS and Linux hosts, and is MIT licensed. What has and has not been verified is in [the acceptance report](docs/acceptance-report.md).
 
 ## Developing Pi plugins for PiFi
 

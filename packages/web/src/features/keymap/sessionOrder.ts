@@ -1,12 +1,8 @@
 import type { AttentionItem, Interaction, Session } from "@pifi/protocol";
 import { create } from "zustand";
-import {
-  isOpenAttention,
-  isPendingInteraction,
-  sessionsNeedingAttention,
-} from "../../sync/selectors";
 import { useSyncStore } from "../../sync/store";
-import { buildSessionList, navOrderIds, queueOrder } from "../code/model";
+import { navOrderIds, queueOrder } from "../code/model";
+import { buildHome } from "../code/sessionHome";
 
 /** The sessions the sidebar shows, top to bottom, published by the Navigator. */
 export const useSessionOrder = create<{ ids: string[] }>()(() => ({ ids: [] }));
@@ -22,7 +18,7 @@ export function sidebarOrder(): string[] {
   const published = useSessionOrder.getState().ids;
   if (published.length > 0) return published;
   const s = useSyncStore.getState();
-  const list = buildSessionList(
+  const list = buildHome(
     {
       projects: s.projects,
       workspaces: s.workspaces,
@@ -32,7 +28,7 @@ export function sidebarOrder(): string[] {
       interactions: s.interactions,
       issues: s.issues,
     },
-    { filter: "active", groupBy: "status", sort: "activity", needsInputFirst: true, query: "" },
+    { filter: "active", query: "" },
   );
   return navOrderIds(list);
 }

@@ -1,23 +1,11 @@
 import type { DiffFile as ChangedFile, DiffResult, LogResult } from "@pifi/protocol";
-import {
-  Check,
-  ChevronLeft,
-  ChevronRight,
-  FileDiff,
-  MessageSquarePlus,
-  RefreshCw,
-  Send,
-  Trash2,
-  Undo2,
-  WrapText,
-} from "lucide-react";
+import { Check, ChevronRight, FileDiff, RefreshCw, Send, Trash2, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type DiffFile, parseUnifiedDiff } from "../../components/intent/diff";
 import { CountBadge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { IconButton } from "../../components/ui/IconButton";
 import { Dialog, Sheet } from "../../components/ui/Overlay";
-import { Screen } from "../../components/ui/Screen";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import {
   EmptyState,
@@ -45,9 +33,6 @@ import { useActiveDocument } from "./documents";
 import type { SessionContext } from "./hooks";
 import { useMutation } from "./hooks";
 import { composerBlockReason, isBusy } from "./model";
-import { RichDiff } from "./RichDiffView";
-import { sideOf } from "./richDiff";
-import { isCommentable, useDiffPresentation } from "./useDiffPresentation";
 
 /* ------------------------------------------------------------------ */
 /* Data                                                                */
@@ -90,6 +75,8 @@ export function useWorkspaceDiff(
     codeApi
       .diff(wsId, undefined, ac.signal, scopeRev(scope))
       .then((r) => {
+        // An answer for an earlier workspace, scope or read never replaces a later one.
+        if (ac.signal.aborted) return;
         setResult(r);
         setFetchedAt(new Date().toISOString());
       })
@@ -140,6 +127,7 @@ export function useWorkspaceCommits(
     codeApi
       .commits(wsId, ac.signal)
       .then((r) => {
+        if (ac.signal.aborted) return;
         setLog(r);
         setUnsupported(false);
         setError(null);
@@ -294,6 +282,7 @@ export function useFileDiff(ctx: SessionContext, diff: WorkspaceDiff, path: stri
     codeApi
       .diff(wsId, path, ac.signal, scopeRev(diff.scope))
       .then((r) => {
+        if (ac.signal.aborted) return;
         const files = r.patch ? parseUnifiedDiff(r.patch) : [];
         setFetched({ path, file: files.find((f) => f.path === path) ?? files[0] ?? null });
       })
@@ -393,127 +382,6 @@ export interface CommentDraft {
   /** Which side `line` counts on (a deleted line's number is the old file's). */
   side?: "old" | "new";
   excerpt: string | null;
-}
-
-/**
- * Diff of one file on a phone: the wide viewer's own diff, with its gaps and inline comments.
- * Tapping a line opens a comment form, except in a commit, which is history.
- */
-export function FileDiffView({
-  ctx,
-  diff,
-  path,
-  comments,
-  onComment,
-  onRemoveComment,
-}: {
-  ctx: SessionContext;
-  diff: WorkspaceDiff;
-  path: string;
-  comments: ReviewComment[];
-  onComment: (d: CommentDraft) => void;
-  onRemoveComment: (id: string) => void;
-}) {
-  const fd = useFileDiff(ctx, diff, path);
-  const commentable = isCommentable(diff.scope);
-  const status = diff.result?.files.find((f) => f.path === path)?.status;
-  const { ref, canSplit, layout, setLayout, wrap, setWrap, expand } = useDiffPresentation(
-    ctx,
-    diff,
-    path,
-    diff.scope,
-    commentable && status !== "deleted" && fd.file?.status !== "binary",
-  );
-  // One element from the start: its width is measured once it is mounted.
-  const frame = (body: React.ReactNode) => (
-    <div ref={ref} className="flex min-w-0 flex-col gap-2">
-      {body}
-    </div>
-  );
-  if (fd.error)
-    return frame(
-      <ErrorState compact title="Could not load this diff" error={fd.error} onRetry={fd.retry} />,
-    );
-  if (fd.loading) return frame(<LoadingState label="Loading diff…" />);
-  if (!fd.file) return frame(<p className="text-sm text-muted">No textual diff for this file.</p>);
-  const mine = comments.filter((c) => c.file === path);
-  return frame(
-    <>
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <p className="min-w-0 flex-1 text-xs text-muted">
-          {commentable ? "Tap a line to add a review comment." : "A commit is read-only."}
-        </p>
-        {canSplit && (
-          <SegmentedControl
-            label="Diff layout"
-            value={layout}
-            onChange={setLayout}
-            options={[
-              { value: "unified", label: "Unified" },
-              { value: "split", label: "Split" },
-            ]}
-          />
-        )}
-        {layout === "unified" && (
-          <IconButton
-            size="sm"
-            label={wrap ? "Don't wrap lines" : "Wrap lines"}
-            aria-pressed={wrap}
-            className={cn(wrap && "bg-accent-soft text-accent")}
-            icon={<WrapText className="size-4" />}
-            onClick={() => setWrap(!wrap)}
-          />
-        )}
-      </div>
-      {commentable &&
-        mine
-          .filter((c) => c.line === null)
-          .map((c) => (
-            <div
-              key={c.id}
-              className="flex items-start gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-sm"
-            >
-              <p className="min-w-0 flex-1 break-words whitespace-pre-wrap">{c.text}</p>
-              <IconButton
-                size="sm"
-                label="Remove comment"
-                icon={<Trash2 className="size-3.5" />}
-                onClick={() => onRemoveComment(c.id)}
-              />
-            </div>
-          ))}
-      <RichDiff
-        file={fd.file}
-        layout={layout}
-        wrap={wrap}
-        onLineClick={
-          commentable
-            ? (l) =>
-                onComment({
-                  file: path,
-                  line: l.newLine ?? l.oldLine,
-                  side: sideOf(l),
-                  excerpt: l.text,
-                })
-            : undefined
-        }
-        comments={mine.filter((c) => c.line !== null)}
-        onRemoveComment={commentable ? onRemoveComment : undefined}
-        expand={expand}
-      />
-      {commentable && (
-        <Button
-          size="sm"
-          variant="ghost"
-          icon={<MessageSquarePlus className="size-4" />}
-          onClick={() => onComment({ file: path, line: null, excerpt: null })}
-          className="self-start"
-        >
-          Comment on this file
-        </Button>
-      )}
-    </>,
-  );
 }
 
 export function CommentForm({
@@ -834,50 +702,82 @@ function RefreshRow({
 }
 
 /* ------------------------------------------------------------------ */
-/* Desktop inspector tab                                               */
+/* The Changes view                                                    */
 /* ------------------------------------------------------------------ */
 
-export function ChangesTab({ ctx, diff: full }: { ctx: SessionContext; diff: WorkspaceDiff }) {
+/**
+ * What changed in the workspace, file by file, and the review collected on it. Every width shares
+ * the reads, the scope and the review; a file opens as a document in the reader. A phone picks the
+ * scope from the branch's commits in larger rows (wider layouts have History for one commit).
+ */
+export function ChangesTab({
+  ctx,
+  diff: full,
+  active = true,
+}: {
+  ctx: SessionContext;
+  diff: WorkspaceDiff;
+  /** On screen: the commits are read only then. */
+  active?: boolean;
+}) {
+  const { openDocument, mobile } = useCodeContext();
   const review = useReviewComments(ctx.session.id);
   const counts = useCommentCounts(review.comments);
-  const { openDocument } = useCodeContext();
-  const active = useActiveDocument(ctx.session.id);
-  const { scope, setScope, shown: diff, refresh } = useChangesScope(ctx, full, false);
+  const document = useActiveDocument(ctx.session.id);
+  const {
+    scope,
+    setScope,
+    commits,
+    shown: diff,
+    refresh,
+  } = useChangesScope(ctx, full, mobile && active);
   const files = diff.result?.files ?? [];
   const selected =
-    active?.ref.kind === "diff" && active.ref.scope === scope ? active.ref.path : null;
+    document?.ref.kind === "diff" && document.ref.scope === scope ? document.ref.path : null;
+  const reviewPanel = (review.comments.length > 0 || ctx.task?.state === "review") && (
+    <ReviewPanel ctx={ctx} review={review} />
+  );
 
   if (!ctx.workspace || ctx.link !== "connected") {
     return (
       <div className="flex flex-col gap-3">
         <ChangesUnavailable ctx={ctx} />
-        {(review.comments.length > 0 || ctx.task?.state === "review") && (
-          <ReviewPanel ctx={ctx} review={review} />
-        )}
+        {reviewPanel}
       </div>
     );
   }
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      <SegmentedControl
-        label="Changes scope"
-        value={scope === "uncommitted" ? "uncommitted" : "all"}
-        onChange={setScope}
-        options={[
-          { value: "all", label: "All changes" },
-          {
-            value: "uncommitted",
-            label: "Uncommitted",
-            badge: (
-              <CountBadge
-                count={ctx.workspace.git.changedFiles}
-                label="uncommitted files"
-                tone="neutral"
-              />
-            ),
-          },
-        ]}
-      />
+      {mobile ? (
+        <ScopePicker
+          log={commits.log}
+          unsupported={commits.unsupported}
+          scope={scope}
+          onScope={setScope}
+          base={full.result?.base ?? null}
+          large
+        />
+      ) : (
+        <SegmentedControl
+          label="Changes scope"
+          value={scope === "uncommitted" ? "uncommitted" : "all"}
+          onChange={setScope}
+          options={[
+            { value: "all", label: "All changes" },
+            {
+              value: "uncommitted",
+              label: "Uncommitted",
+              badge: (
+                <CountBadge
+                  count={ctx.workspace.git.changedFiles}
+                  label="uncommitted files"
+                  tone="neutral"
+                />
+              ),
+            },
+          ]}
+        />
+      )}
       {diff.result && (
         <RefreshRow diff={diff} label={scopeLabel(scope, diff.result.base)} onRefresh={refresh} />
       )}
@@ -912,196 +812,11 @@ export function ChangesTab({ ctx, diff: full }: { ctx: SessionContext; diff: Wor
             onSelect={(p) => openDocument?.({ kind: "diff", path: p, scope })}
             onPin={(p) => openDocument?.({ kind: "diff", path: p, scope }, { pin: true })}
             commentCounts={counts}
+            large={mobile}
           />
         </>
       )}
-      {(review.comments.length > 0 || ctx.task?.state === "review") && (
-        <ReviewPanel ctx={ctx} review={review} />
-      )}
+      {reviewPanel}
     </div>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Mobile: file list first, then a full-screen diff                    */
-/* ------------------------------------------------------------------ */
-
-export function MobileChanges({ ctx }: { ctx: SessionContext }) {
-  const full = useWorkspaceDiff(ctx);
-  const { scope, setScope, commits, shown: diff, refresh } = useChangesScope(ctx, full);
-  const review = useReviewComments(ctx.session.id);
-  const counts = useCommentCounts(review.comments);
-  const [open, setOpen] = useState<string | null>(null);
-  const pick = (s: DiffScope) => {
-    setScope(s);
-    setOpen(null);
-  };
-  const [commentDraft, setCommentDraft] = useState<CommentDraft | null>(null);
-  const files = diff.result?.files ?? [];
-  const idx = open ? files.findIndex((f) => f.path === open) : -1;
-
-  if (open && idx >= 0) {
-    return (
-      <FullScreenDiff
-        ctx={ctx}
-        diff={diff}
-        file={files[idx]!}
-        index={idx}
-        total={files.length}
-        comments={review.comments}
-        onBack={() => setOpen(null)}
-        onPrev={() => setOpen(files[idx - 1]?.path ?? open)}
-        onNext={() => setOpen(files[idx + 1]?.path ?? open)}
-        commentDraft={commentDraft}
-        setCommentDraft={setCommentDraft}
-        onRemoveComment={review.remove}
-        onSaveComment={(text) => {
-          if (commentDraft) review.add({ ...commentDraft, text });
-          setCommentDraft(null);
-        }}
-      />
-    );
-  }
-
-  return (
-    <div className="flex min-w-0 flex-col gap-3 px-3 py-3">
-      {!ctx.workspace || ctx.link !== "connected" ? (
-        <ChangesUnavailable ctx={ctx} />
-      ) : (
-        <>
-          <ScopePicker
-            log={commits.log}
-            unsupported={commits.unsupported}
-            scope={scope}
-            onScope={pick}
-            base={full.result?.base ?? null}
-            large
-          />
-          {diff.result && (
-            <RefreshRow
-              diff={diff}
-              label={scopeLabel(scope, diff.result.base)}
-              onRefresh={refresh}
-            />
-          )}
-          {diff.error !== null && !diff.result ? (
-            <ErrorState title="Could not load changes" error={diff.error} onRetry={diff.refresh} />
-          ) : !diff.result ? (
-            <LoadingState label="Loading changes…" />
-          ) : files.length === 0 ? (
-            <EmptyState
-              icon={<FileDiff className="size-8" />}
-              {...emptyScopeText(scope, diff.result.base)}
-            />
-          ) : (
-            <ChangedFileList
-              files={files}
-              selected={null}
-              onSelect={setOpen}
-              commentCounts={counts}
-              large
-            />
-          )}
-        </>
-      )}
-      {(review.comments.length > 0 || ctx.task?.state === "review") && (
-        <ReviewPanel ctx={ctx} review={review} />
-      )}
-    </div>
-  );
-}
-
-function FullScreenDiff({
-  ctx,
-  diff,
-  file,
-  index,
-  total,
-  comments,
-  onBack,
-  onPrev,
-  onNext,
-  commentDraft,
-  setCommentDraft,
-  onRemoveComment,
-  onSaveComment,
-}: {
-  ctx: SessionContext;
-  diff: WorkspaceDiff;
-  file: ChangedFile;
-  index: number;
-  total: number;
-  comments: ReviewComment[];
-  onBack: () => void;
-  onPrev: () => void;
-  onNext: () => void;
-  commentDraft: CommentDraft | null;
-  setCommentDraft: (d: CommentDraft | null) => void;
-  onRemoveComment: (id: string) => void;
-  onSaveComment: (text: string) => void;
-}) {
-  const mine = comments.filter((c) => c.file === file.path).length;
-  const summary = `File ${index + 1} of ${total} · +${file.added} -${file.deleted}${
-    mine > 0 ? ` · ${mine} comment${mine === 1 ? "" : "s"}` : ""
-  }`;
-  return (
-    <section
-      aria-label={`Diff of ${file.path}`}
-      className="fixed inset-0 z-40 flex min-w-0 flex-col bg-bg"
-      onKeyDown={(e) => {
-        if (e.key === "Escape" && !commentDraft) {
-          e.preventDefault();
-          onBack();
-        }
-      }}
-    >
-      <Screen
-        tabBar="hidden"
-        title={
-          <span className="font-mono text-footnote" title={file.path}>
-            {file.path}
-          </span>
-        }
-        titleText={file.path}
-        subtitle={summary}
-        subtitleText={summary}
-        back={{ label: "Back to changed files", onBack }}
-        actions={[
-          {
-            id: "prev",
-            label: "Previous file",
-            icon: <ChevronLeft className="size-5" />,
-            symbol: "chevron.left",
-            disabled: index === 0,
-            onPress: onPrev,
-          },
-          {
-            id: "next",
-            label: "Next file",
-            icon: <ChevronRight className="size-5" />,
-            symbol: "chevron.right",
-            disabled: index >= total - 1,
-            onPress: onNext,
-          },
-        ]}
-      >
-        <div className="min-w-0 px-2 pt-2 safe-pb-2">
-          <FileDiffView
-            ctx={ctx}
-            diff={diff}
-            path={file.path}
-            comments={comments}
-            onComment={setCommentDraft}
-            onRemoveComment={onRemoveComment}
-          />
-        </div>
-      </Screen>
-      <CommentForm
-        draft={commentDraft}
-        mobile
-        onClose={() => setCommentDraft(null)}
-        onSave={onSaveComment}
-      />
-    </section>
   );
 }

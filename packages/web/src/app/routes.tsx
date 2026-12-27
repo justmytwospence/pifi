@@ -8,6 +8,7 @@ import { lazyWithReload, preloadWhenIdle } from "./lazyWithReload";
 
 const CodeView = lazyWithReload(() => import("../features/code"));
 const FeedDetailView = lazyWithReload(() => import("../features/feeds/FeedDetail"));
+const ProjectsView = lazyWithReload(() => import("../features/projects"));
 const BoardView = lazyWithReload(() => import("../features/board"));
 const WorkBoardView = lazyWithReload(() => import("../features/workboard"));
 const AttentionView = lazyWithReload(() => import("../features/attention"));
@@ -37,6 +38,10 @@ export const ROUTES = {
   session: (id: string) => `/code/${encodeURIComponent(id)}`,
   interaction: (sessionId: string, interactionId: string) =>
     `/code/${encodeURIComponent(sessionId)}?interaction=${encodeURIComponent(interactionId)}`,
+  projects: "/projects",
+  project: (id: string) => `/projects/${encodeURIComponent(id)}`,
+  worktree: (projectId: string, workspaceId: string) =>
+    `/projects/${encodeURIComponent(projectId)}/worktrees/${encodeURIComponent(workspaceId)}`,
   board: "/board",
   tasks: "/tasks",
   task: (id: string) => `/tasks/${encodeURIComponent(id)}`,
@@ -58,28 +63,13 @@ export const ROUTES = {
 /** Top-level path segments that share one view (and one error boundary) with another. */
 const SECTION_ALIASES: Record<string, string> = {};
 
-/** The views behind the navigation, in the order they are most likely to be opened. */
-const MAIN_VIEWS = [
-  CodeView,
-  WorkBoardView,
-  AttentionView,
-  BoardView,
-  QueueView,
-  DeskView,
-  AutomationsView,
-  TimeView,
-  SettingsView,
-  MoreView,
-  AutomationView,
-  ActivityView,
-  BatchesView,
-  BatchView,
-];
+/** The views behind the bar, the only ones warmed ahead of a visit. */
+const MAIN_VIEWS = [CodeView, ProjectsView];
 let warmed = false;
 
 function Page({ children }: { children: React.ReactNode }) {
   const { pathname } = useLocation();
-  // Once signed in and showing a page, fetch the other pages' code in idle time.
+  // Once signed in and showing a page, fetch Sessions and Projects in idle time.
   useEffect(() => {
     if (warmed) return;
     warmed = true;
@@ -127,7 +117,7 @@ export function ShellRoutes({ location }: { location?: Location }) {
       <Route
         path="native/blank"
         element={
-          // Page fetches every page's code in idle time, so the screen it is given renders at once.
+          // Page fetches Sessions' and Projects' code in idle time, so those render at once.
           <Page>{null}</Page>
         }
       />
@@ -156,6 +146,19 @@ export function ShellRoutes({ location }: { location?: Location }) {
           </Page>
         }
       />
+      {["projects", "projects/:projectId", "projects/:projectId/worktrees/:workspaceId"].map(
+        (path) => (
+          <Route
+            key={path}
+            path={path}
+            element={
+              <Page>
+                <ProjectsView />
+              </Page>
+            }
+          />
+        ),
+      )}
       <Route
         path="board"
         element={

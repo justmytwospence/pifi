@@ -3,7 +3,6 @@ import {
   ArchiveRestore,
   Bell,
   CircleDot,
-  Compass,
   EyeOff,
   Keyboard,
   type LucideIcon,
@@ -12,22 +11,18 @@ import {
 } from "lucide-react";
 import { useMemo } from "react";
 import { useNavigate } from "react-router";
-import { ASK_LABEL } from "../../app/ask";
 import { DESTINATIONS } from "../../app/navigation";
 import { BACK_STATE } from "../../app/useBackTo";
 import { REVIEW_STATUS, sessionRuntimeStatus, TASK_STATUS } from "../../components/ui/StatusChip";
-import { toast } from "../../components/ui/Toast";
 import { shell } from "../../native/native";
-import { errorMessage } from "../../sync/api";
 import { useSyncStore } from "../../sync/store";
 import { statusBucket } from "../code/model";
-import { newConversation } from "../desk/api";
 import { githubRepository, issueInventory, repositoryInventory } from "../discovery/model";
 import { loadedRepositoryIssues, useRepositoryIssueCache } from "../discovery/useIssueInventory";
 import { useSessionFeeds } from "../feeds/store";
 import { runAction } from "../keymap/runAction";
 import { useSelectedScope } from "../scopes/selection";
-import { SECTIONS } from "../settings/shared";
+import { ADVERTISED_SECTIONS } from "../settings/shared";
 import { type PaletteItem, SHARING_NOTE, usePalette } from "./registry";
 
 /** Palette items for every session, task, project, host, settings section and global action. */
@@ -169,7 +164,7 @@ export function useGlobalItems(): PaletteItem[] {
         run: go(`/settings/hosts/${encodeURIComponent(h.id)}`),
       });
     }
-    for (const sec of SECTIONS) {
+    for (const sec of ADVERTISED_SECTIONS) {
       items.push({
         id: `settings:${sec.path}`,
         title: sec.label,
@@ -194,25 +189,14 @@ export function useGlobalItems(): PaletteItem[] {
       Plus,
     );
     action("code", "Go to Sessions", go("/code"), "go.code", DESTINATIONS.code.icon);
+    action("projects", "Go to Projects", go("/projects"), undefined, DESTINATIONS.projects.icon);
     action("board", "Go to Board", go("/board"), "go.board", DESTINATIONS.board.icon);
     action(
       "attention",
-      "Go to Attention",
+      "Go to Activity",
       go("/attention"),
       "go.attention",
       DESTINATIONS.attention.icon,
-    );
-    action("ask", `Go to ${ASK_LABEL}`, go("/ask"), undefined, DESTINATIONS.ask.icon);
-    action(
-      "ask-new",
-      `New ${ASK_LABEL} conversation`,
-      () =>
-        void newConversation().then(
-          () => navigate("/ask"),
-          (e) => toast.error(errorMessage(e)),
-        ),
-      undefined,
-      Compass,
     );
     action("tasks", "Go to Tasks", go("/tasks"), undefined, DESTINATIONS.tasks.icon);
     action("queue", "Go to Queue", go("/queue"), undefined, DESTINATIONS.queue.icon);

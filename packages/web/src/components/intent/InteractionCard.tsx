@@ -1,6 +1,15 @@
 import type { Interaction, InteractionResponse, UINode } from "@pifi/protocol";
 import { ArrowUp, ChevronUp } from "lucide-react";
-import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { create } from "zustand";
 import { useBreakpoint } from "../../app/useBreakpoint";
 import { cn } from "../../lib/cn";
 import { formatRelative } from "../../lib/time";
@@ -12,11 +21,12 @@ import { Menu } from "../ui/Menu";
 import { Sheet } from "../ui/Overlay";
 import { StatusChip } from "../ui/StatusChip";
 import { ErrorState } from "../ui/states";
-import { TextArea } from "../ui/TextArea";
 import { TextLink } from "../ui/TextLink";
+import { DevicePromptView } from "./DevicePromptView";
+import { type FormDraft, FormDraftContext } from "./FormRenderer";
 import { headingSlug, Markdown } from "./Markdown";
 import { UINodeRenderer } from "./UINodeRenderer";
-import { isUnsupported, messageMode, unsupportedView } from "./unsupported";
+import { isUnsupported, unsupportedCopy } from "./unsupported";
 
 export interface InteractionCardProps {
   interaction: Interaction;
@@ -27,17 +37,12 @@ export interface InteractionCardProps {
   onAnswered?: (interaction: Interaction) => void;
   /** DOM id (deep links scroll to it). */
   id?: string;
-  /**
-   * `card` (default) is the whole question. The session view splits it: `dock` is the answer
-   * controls above the composer, `reader` a plan's text in the transcript.
-   */
-  mode?: "card" | "dock" | "reader";
+  /** `card` (default) is the whole question; `dock` sits in the request dock. */
+  mode?: "card" | "dock";
   /** dock mode: number keys may answer a question (off where several questions share a page). */
   keys?: boolean;
   /** dock mode: fold a long question to three lines, and long option descriptions to two. */
   dense?: boolean;
-  /** dock mode: DOM id of the plan's text in the transcript, for Plan start. */
-  planAnchorId?: string;
   /** Stick the document header to the top of its scroller (false when the page scrolls). */
   sticky?: boolean;
   /** The page itself scrolls (no padded scroller): pin the header and bar flush. */
@@ -46,20 +51,19 @@ export interface InteractionCardProps {
 
 const LONG_TITLE = 160;
 
-/** An unsent message for Pi on a terminal-only question, while its reader stays mounted. */
+/** An answer being filled in, while its reader stays mounted. */
 export interface InteractionDraft {
-  message: string;
-  composing: boolean;
+  form?: FormDraft;
 }
 
 /**
- * Unsent messages by `<interaction id>:<revision>`, held by a reader (Attention) so switching
- * between pending requests keeps what was typed. Memory only: the reader's unmount, sign-out,
- * an answer, a conflict, a cancel or a new revision drop it. Plugin form fields stay their own.
+ * Unsent answers by `<interaction id>:<revision>`, held by a reader (the request dock, Attention)
+ * so switching between requests keeps what was entered. Memory only: sign-out, a confirmed
+ * resolution or a new revision drop them.
  */
 export const InteractionDraftsContext = createContext<Map<string, InteractionDraft> | null>(null);
 
-/** Provides a reader's unsent messages; they go with it. */
+/** Provides a reader's unsent answers; they go with it. */
 export function InteractionDrafts({ children }: { children: ReactNode }) {
   const [drafts] = useState(() => new Map<string, InteractionDraft>());
   return (
@@ -77,9 +81,18 @@ export function keepDraft(
 ): void {
   const id = key.slice(0, key.lastIndexOf(":"));
   for (const k of [...drafts.keys()]) if (k !== key && k.startsWith(`${id}:`)) drafts.delete(k);
-  if (!draft || (!draft.composing && !draft.message)) drafts.delete(key);
+  if (!draft?.form) drafts.delete(key);
   else drafts.set(key, draft);
 }
+
+/** Answers in flight, by draft key: a remounted card stays locked until the host replies. */
+const useSending = create<{ keys: Record<string, boolean> }>(() => ({ keys: {} }));
+const setSending = (key: string, on: boolean) =>
+  useSending.setState((s) => ({ keys: { ...s.keys, [key]: on } }));
+/** Requests this device is answering or has answered: the next one may take their place. */
+export const answeredHere = new Set<string>();
+/** Requests another answer reached first while this device was sending one. */
+export const lostHere = new Set<string>();
 
 function hasInteractive(node: UINode): boolean {
   switch (node.t) {
@@ -100,6 +113,7 @@ function hasInteractive(node: UINode): boolean {
 
 export function byLabel(by: string): string {
   if (by === "host") return "the host";
+  if (by === "terminal") return "the terminal";
   if (by === "pi") return "Pi";
   return "a device";
 }
@@ -107,7 +121,8 @@ export function byLabel(by: string): string {
 /**
  * A runtime interaction (extension dialog). Posts the answer with the
  * interaction revision and waits for the acknowledgement; there is no
- * optimistic resolution. A 409 shows "Already answered: <summary>".
+ * optimistic resolution. A 409 shows "Already answered: <summary>". A dialog with no structured
+ * form is only reported: it is answered in the terminal, never from here.
  */
 export function InteractionCard({
   interaction: fromProps,
@@ -120,10 +135,8 @@ export function InteractionCard({
   mode = "card",
   keys = true,
   dense,
-  planAnchorId,
 }: InteractionCardProps) {
   const upsert = useSyncStore((s) => s.upsertInteraction);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [alreadyAnswered, setAlreadyAnswered] = useState<string | null>(null);
   const [lastResponse, setLastResponse] = useState<InteractionResponse | null>(null);
@@ -134,22 +147,32 @@ export function InteractionCard({
 
   const pending = interaction.state === "pending";
   const unsupported = isUnsupported(interaction);
-  const sessionRuntime = useSyncStore((s) => s.sessions[interaction.sessionId]?.runtime);
+  const devicePrompt =
+    (interaction as Interaction & { devicePrompt?: boolean }).devicePrompt === true;
   const [titleOpen, setTitleOpen] = useState(false);
   const drafts = useContext(InteractionDraftsContext);
   const draftKey = draftKeyOf(fromProps);
-  const kept = drafts?.get(draftKey);
-  const [composing, setComposing] = useState(kept?.composing ?? false);
-  const [message, setMessage] = useState(kept?.message ?? "");
-  // The reader keeps the unsent message; it leaves once answered, cancelled or superseded.
-  const open =
-    (pending || (unsupported && interaction.resolution === null)) && alreadyAnswered === null;
+  const busy = useSending((s) => s.keys[draftKey] === true);
+  const formDraft = useMemo(
+    () =>
+      drafts
+        ? {
+            initial: drafts.get(draftKey)?.form,
+            save: (form: FormDraft) => keepDraft(drafts, draftKey, { form }),
+          }
+        : null,
+    [drafts, draftKey],
+  );
+  // The unsent answer leaves once the request is confirmed closed.
   useEffect(() => {
-    if (drafts) keepDraft(drafts, draftKey, open ? { message, composing } : null);
-  }, [drafts, draftKey, message, composing, open]);
+    if (!pending) drafts?.delete(draftKey);
+  }, [drafts, draftKey, pending]);
 
-  const respond = async (response: InteractionResponse): Promise<boolean> => {
-    setBusy(true);
+  const respond = async (response: InteractionResponse): Promise<void> => {
+    if (useSending.getState().keys[draftKey]) return;
+    setSending(draftKey, true);
+    answeredHere.add(interaction.id);
+    lostHere.delete(interaction.id);
     setError(null);
     setLastResponse(response);
     try {
@@ -157,14 +180,17 @@ export function InteractionCard({
         `/api/interactions/${encodeURIComponent(interaction.id)}/answer`,
         { revision: interaction.revision, response },
       );
+      drafts?.delete(draftKey);
       if (res?.interaction) {
         upsert(res.interaction);
         setAcked(res.interaction);
         onAnswered?.(res.interaction);
       }
-      return true;
     } catch (e) {
+      // A transient failure keeps the request, its draft and its place.
+      answeredHere.delete(interaction.id);
       if (isApiError(e, "already_answered")) {
+        lostHere.add(interaction.id);
         const other = (e.details as { interaction?: Interaction } | undefined)?.interaction;
         if (other) {
           upsert(other);
@@ -174,34 +200,20 @@ export function InteractionCard({
       } else {
         setError(e);
       }
-      return false;
     } finally {
-      setBusy(false);
+      setSending(draftKey, false);
     }
   };
 
-  /** "Send a message to Pi": deliver the message first, then record the choice. */
-  const sendMessage = async () => {
-    const text = message.trim();
-    if (!text) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await apiPost(`/api/sessions/${encodeURIComponent(interaction.sessionId)}/prompt`, {
-        text,
-        mode: messageMode(sessionRuntime),
-      });
-    } catch (e) {
-      setError(e);
-      setBusy(false);
-      return;
-    }
-    setBusy(false);
-    if (await respond({ kind: "action", actionId: "message" })) {
-      setComposing(false);
-      setMessage("");
-    }
-  };
+  const failure =
+    error !== null ? (
+      <ErrorState
+        compact
+        title="Answer not delivered"
+        error={errorMessage(error)}
+        onRetry={lastResponse ? () => void respond(lastResponse) : undefined}
+      />
+    ) : null;
 
   const bp = useBreakpoint();
   if (
@@ -219,8 +231,7 @@ export function InteractionCard({
         busy={busy}
         disabled={!!readOnlyReason}
         disabledReason={readOnlyReason ?? null}
-        part={mode === "reader" ? "reader" : mode === "dock" ? "answers" : "all"}
-        planAnchorId={planAnchorId}
+        failure={failure}
         mobile={bp === "mobile"}
         sticky={sticky ?? true}
         flush={flush ?? false}
@@ -271,48 +282,50 @@ export function InteractionCard({
       )}
 
       {unsupported ? (
-        <UnsupportedBody
-          interaction={interaction}
-          readOnlyReason={readOnlyReason ?? null}
-          busy={busy}
-          answered={alreadyAnswered !== null}
-          composing={composing}
-          message={message}
-          setMessage={setMessage}
-          onAction={(actionId) => {
-            if (actionId === "message") setComposing(true);
-            else void respond({ kind: "action", actionId });
-          }}
-          onSend={() => void sendMessage()}
-          onCancelMessage={() => {
-            setComposing(false);
-            setMessage("");
-          }}
-        />
+        <div className="flex min-w-0 flex-col gap-2">
+          <p className="text-sm text-muted">{unsupportedCopy(interaction)}</p>
+          {interaction.resolution && (
+            <p className="text-sm text-muted">
+              Closed by {byLabel(interaction.resolution.by)}{" "}
+              {formatRelative(interaction.resolution.at)}:{" "}
+              <span className="text-text">{interaction.resolution.summary}</span>
+            </p>
+          )}
+        </div>
       ) : pending && !alreadyAnswered ? (
         <>
           {readOnlyReason && <p className="text-sm text-muted">{readOnlyReason}</p>}
-          <UINodeRenderer
-            node={interaction.presentation}
-            onRespond={(r) => void respond(r)}
-            busy={busy}
-            disabled={!!readOnlyReason}
-            dock={
-              dock
-                ? {
-                    title: interaction.title,
-                    keys: keys && interaction.kind === "question",
-                    dense: dense === true,
+          {devicePrompt ? (
+            // The sign-in view is the whole answer surface, its Cancel included.
+            !readOnlyReason && <DevicePromptView interaction={interaction} />
+          ) : (
+            <>
+              <FormDraftContext.Provider value={formDraft}>
+                <UINodeRenderer
+                  key={draftKey}
+                  node={interaction.presentation}
+                  onRespond={(r) => void respond(r)}
+                  busy={busy}
+                  disabled={!!readOnlyReason}
+                  dock={
+                    dock
+                      ? {
+                          title: interaction.title,
+                          keys: keys && interaction.kind === "question",
+                          dense: dense === true,
+                        }
+                      : undefined
                   }
-                : undefined
-            }
-          />
-          {!readOnlyReason && !hasInteractive(interaction.presentation) && (
-            <div>
-              <Button busy={busy} onClick={() => void respond({ kind: "cancel" })}>
-                Dismiss
-              </Button>
-            </div>
+                />
+              </FormDraftContext.Provider>
+              {!readOnlyReason && !hasInteractive(interaction.presentation) && (
+                <div>
+                  <Button busy={busy} onClick={() => void respond({ kind: "cancel" })}>
+                    Dismiss
+                  </Button>
+                </div>
+              )}
+            </>
           )}
           {busy && (
             <p role="status" className="text-sm text-muted">
@@ -334,88 +347,8 @@ export function InteractionCard({
         </p>
       )}
 
-      {error !== null && (
-        <ErrorState
-          compact
-          title="Answer not delivered"
-          error={errorMessage(error)}
-          onRetry={lastResponse ? () => void respond(lastResponse) : undefined}
-        />
-      )}
+      {failure}
     </article>
-  );
-}
-
-/** A terminal-only dialog: what happened, and the alternatives the host offers until one is chosen. */
-function UnsupportedBody({
-  interaction,
-  readOnlyReason,
-  busy,
-  answered,
-  composing,
-  message,
-  setMessage,
-  onAction,
-  onSend,
-  onCancelMessage,
-}: {
-  interaction: Interaction;
-  readOnlyReason: string | null;
-  busy: boolean;
-  answered: boolean;
-  composing: boolean;
-  message: string;
-  setMessage: (t: string) => void;
-  onAction: (actionId: "abort" | "message") => void;
-  onSend: () => void;
-  onCancelMessage: () => void;
-}) {
-  const view = unsupportedView(interaction);
-  return (
-    <div className="flex min-w-0 flex-col gap-2">
-      <p className="text-sm text-muted">{view.copy}</p>
-      {interaction.resolution ? (
-        <p className="text-sm text-muted">
-          Chosen by {byLabel(interaction.resolution.by)} {formatRelative(interaction.resolution.at)}
-          : <span className="text-text">{interaction.resolution.summary}</span>
-        </p>
-      ) : !view.answerable || answered ? null : readOnlyReason ? (
-        <p className="text-sm text-muted">{readOnlyReason}</p>
-      ) : composing ? (
-        <div className="flex min-w-0 flex-col gap-2">
-          <TextArea
-            aria-label="Message for Pi"
-            value={message}
-            onChange={(e) => setMessage(e.target.value)}
-            rows={3}
-            autoFocus
-            placeholder="Tell Pi what to do instead"
-          />
-          <div className="flex flex-wrap gap-2">
-            <Button variant="primary" busy={busy} disabled={!message.trim()} onClick={onSend}>
-              Send message
-            </Button>
-            <Button disabled={busy} onClick={onCancelMessage}>
-              Cancel
-            </Button>
-          </div>
-        </div>
-      ) : (
-        <div className="flex flex-wrap gap-2">
-          {view.actions.map((a) => (
-            <Button
-              key={a.id}
-              variant={a.tone}
-              busy={busy && a.id === "abort"}
-              disabled={busy}
-              onClick={() => onAction(a.id)}
-            >
-              {a.label}
-            </Button>
-          ))}
-        </div>
-      )}
-    </div>
   );
 }
 
@@ -534,9 +467,6 @@ function useActiveSection(ids: string[], root: React.RefObject<HTMLElement | nul
  * it, the question labels the answers, revisions come first. Phone: compact header, prose, a bar
  * with the answers pinned to the bottom. Desktop: a section outline beside prose at a readable
  * measure, and a wrapping bar of answers. The bar hides while the inline options are on screen.
- *
- * `part` splits it for the session view: `reader` is the text alone (in the transcript) and
- * `answers` the question with its options (in the request dock).
  */
 function DocumentInteraction({
   id,
@@ -546,8 +476,7 @@ function DocumentInteraction({
   busy,
   disabled,
   disabledReason,
-  part,
-  planAnchorId,
+  failure,
   mobile,
   sticky,
   flush,
@@ -560,8 +489,7 @@ function DocumentInteraction({
   busy: boolean;
   disabled: boolean;
   disabledReason: string | null;
-  part: "all" | "reader" | "answers";
-  planAnchorId?: string;
+  failure: ReactNode;
   mobile: boolean;
   sticky: boolean;
   flush: boolean;
@@ -599,24 +527,14 @@ function DocumentInteraction({
   const showBar = !disabled && !optionsVisible;
   const wrapBtn = "h-auto! min-h-9 min-w-0 py-1.5 text-left leading-tight whitespace-normal!";
   const jump = (el: HTMLElement | null) => scrollTo(el, "start");
-  // The dock's answers have no text of their own: Plan start goes to the reader in the transcript.
-  const anchor = () =>
-    part === "answers"
-      ? planAnchorId
-        ? document.getElementById(planAnchorId)
-        : null
-      : startRef.current;
-  const planStart = part !== "answers" || planAnchorId !== undefined;
   const barContent = mobile ? (
     <>
-      {planStart && (
-        <IconButton
-          label="Plan start"
-          icon={<ArrowUp className="size-4" />}
-          className="shrink-0"
-          onClick={() => jump(anchor())}
-        />
-      )}
+      <IconButton
+        label="Plan start"
+        icon={<ArrowUp className="size-4" />}
+        className="shrink-0"
+        onClick={() => jump(startRef.current)}
+      />
       {options.length > 2 ? (
         <>
           <Button
@@ -649,14 +567,12 @@ function DocumentInteraction({
     // One quiet row: the question, then the first answer and the rest behind one menu, so a long
     // list of options never grows the sticky bar.
     <>
-      {planStart && (
-        <IconButton
-          label="Plan start"
-          icon={<ArrowUp className="size-4" />}
-          size="sm"
-          onClick={() => jump(anchor())}
-        />
-      )}
+      <IconButton
+        label="Plan start"
+        icon={<ArrowUp className="size-4" />}
+        size="sm"
+        onClick={() => jump(startRef.current)}
+      />
       <span className="min-w-0 flex-1 truncate text-sm text-muted" title={question}>
         {question}
       </span>
@@ -715,26 +631,6 @@ function DocumentInteraction({
       </div>
     </Sheet>
   );
-  if (part === "answers") {
-    return (
-      <article
-        aria-label={`Question: ${question}`}
-        data-testid="plan-answers"
-        className={cn("flex min-w-0 flex-col gap-2", className)}
-      >
-        {mobile && <p className="text-sm font-medium">{question}</p>}
-        {disabledReason ? (
-          <p className="text-sm text-muted">{disabledReason}</p>
-        ) : (
-          <div data-testid="answer-bar" className="flex min-w-0 items-center gap-2 md:gap-3">
-            {barContent}
-          </div>
-        )}
-        {moreSheet}
-      </article>
-    );
-  }
-  const reader = part === "reader";
   return (
     <article
       id={id}
@@ -813,41 +709,46 @@ function DocumentInteraction({
           </div>
         </div>
       </div>
-      {!reader && (
-        <section
-          ref={optionsRef}
-          data-testid="plan-options"
-          aria-label={question}
-          className="border-t border-border px-4 py-3 md:px-6"
+      <section
+        ref={optionsRef}
+        data-testid="plan-options"
+        aria-label={question}
+        className="border-t border-border px-4 py-3 md:px-6"
+      >
+        <p className="mb-2 text-sm font-medium">{question}</p>
+        {disabled && disabledReason && <p className="text-sm text-muted">{disabledReason}</p>}
+        {!disabled && (
+          <div className="flex min-w-0 flex-col gap-2 md:flex-row md:flex-wrap">
+            {options.map((o, i) => (
+              <Button
+                key={o.id}
+                variant={variant(i, o.tone)}
+                size="md"
+                disabled={busy}
+                className={cn(wrapBtn, "md:text-center")}
+                onClick={() => answer(o.id)}
+              >
+                {o.label}
+              </Button>
+            ))}
+          </div>
+        )}
+        <TextLink
+          size="xs"
+          className="mt-2"
+          icon={<ArrowUp aria-hidden className="size-3.5" />}
+          onClick={() => jump(startRef.current)}
         >
-          <p className="mb-2 text-sm font-medium">{question}</p>
-          {!disabled && (
-            <div className="flex min-w-0 flex-col gap-2 md:flex-row md:flex-wrap">
-              {options.map((o, i) => (
-                <Button
-                  key={o.id}
-                  variant={variant(i, o.tone)}
-                  size="md"
-                  disabled={busy}
-                  className={cn(wrapBtn, "md:text-center")}
-                  onClick={() => answer(o.id)}
-                >
-                  {o.label}
-                </Button>
-              ))}
-            </div>
-          )}
-          <TextLink
-            size="xs"
-            className="mt-2"
-            icon={<ArrowUp aria-hidden className="size-3.5" />}
-            onClick={() => jump(startRef.current)}
-          >
-            Back to the plan start
-          </TextLink>
-        </section>
+          Back to the plan start
+        </TextLink>
+      </section>
+      {busy && (
+        <p role="status" className="px-4 py-2 text-sm text-muted md:px-6">
+          Sending answer… waiting for the host to confirm.
+        </p>
       )}
-      {!reader && showBar && (
+      {failure && <div className="px-4 pb-3 md:px-6">{failure}</div>}
+      {showBar && (
         <div
           data-testid="answer-bar"
           className={cn(
@@ -858,7 +759,7 @@ function DocumentInteraction({
           {barContent}
         </div>
       )}
-      {!reader && moreSheet}
+      {moreSheet}
     </article>
   );
 }

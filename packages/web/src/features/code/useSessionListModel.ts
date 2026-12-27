@@ -5,14 +5,13 @@ import { waitingOf } from "../families/familyWaiting";
 import { useFamilies } from "../families/useFamilies";
 import { feedCounts, feedSections } from "../feeds/model";
 import { useSessionFeeds } from "../feeds/store";
-import { useNavState } from "../keymap/navState";
 import { useScopeDescriber } from "../scopes/ScopeSelect";
 import { effectiveWhere, useSelectedWhere, whereLabel } from "../scopes/where";
 import {
-  buildSessionList,
   type NavFilter,
+  type NavGrouping,
   type NavOutside,
-  navNeedsInput,
+  type NavSort,
   navOrderIds,
   navRowCount,
   pendingTitles,
@@ -20,27 +19,28 @@ import {
   readNavPresentation,
 } from "./model";
 import { useSelectedScope } from "./scopes";
+import { buildHome, HOME_SECTIONS } from "./sessionHome";
 import { defaultPrefs, FILTER_VALUES, type NavPrefs } from "./sessionListPresentation";
 import { useSettledOrder } from "./settledOrder";
 import { useArchivedSessions } from "./useArchivedSessions";
-
-const NO_VISITS: Record<string, number> = {};
 
 /** Everything the session list shows, from the stores and this device's choices; no markup. */
 export function useSessionListModel(view: "sessionList" | "navigator", selectedId: string | null) {
   const defaults = defaultPrefs();
   const [stored, storePrefs] = useFilter<NavPrefs>(view, defaults);
   const setPrefs = (next: NavPrefs) => storePrefs({ ...next, rev: 1 });
+  const filter = readNavFilter(stored.filter ?? defaults.filter);
   const prefs = {
-    filter: readNavFilter(stored.filter ?? defaults.filter),
+    // "Current" listed stopped sessions too; the home always does, so the two are one.
+    filter: (filter === "current" ? "active" : filter) as NavFilter,
     query: stored.query ?? defaults.query,
     showSubagents: stored.showSubagents ?? defaults.showSubagents,
     needsInputFirst: stored.needsInputFirst ?? defaults.needsInputFirst,
     ...readNavPresentation(stored),
   };
-  const { sort } = prefs;
-  // The queue is one list, like herdr's agent panel.
-  const groupBy = sort === "queue" ? "none" : prefs.groupBy;
+  // The home has fixed sections and order; stored grouping and sort choices are kept, unused.
+  const sort: NavSort = "activity";
+  const groupBy: NavGrouping = prefs.filter === "archived" ? "none" : "status";
   const hydrated = useSyncStore((s) => s.hydrated);
   const projects = useSyncStore((s) => s.projects);
   const workspaces = useSyncStore((s) => s.workspaces);
@@ -73,36 +73,30 @@ export function useSessionListModel(view: "sessionList" | "navigator", selectedI
     }),
     [projects, workspaces, shownSessions, hostsMap, attention, interactions, issues],
   );
-  const queue = sort === "queue";
-  // The queue reorders as sessions are shown, so it follows when each was last shown.
-  const visits = useNavState((s) => (queue ? s.visits : NO_VISITS));
+  // One shared poll for every row; a reply usually lands as sessions settle, so sessions is the signal.
+  const families = useFamilies(sessions);
+  const awaited = useMemo(() => new Set(families.waits.map((w) => w.sessionId)), [families]);
   const navOpts = {
-    visits,
     query: prefs.query,
-    groupBy,
     showSubagents: prefs.showSubagents,
-    sort,
-    needsInputFirst: prefs.needsInputFirst,
     scope,
     where,
+    awaited,
   };
   // biome-ignore lint/correctness/useExhaustiveDependencies: navOpts is rebuilt each render from these
   const liveList = useMemo(
-    () => buildSessionList(navInput, { ...navOpts, filter: prefs.filter, keepId: selectedId }),
+    () => buildHome(navInput, { ...navOpts, filter: prefs.filter, keepId: selectedId }),
     [
       navInput,
       selectedId,
       prefs.filter,
       prefs.query,
-      groupBy,
       prefs.showSubagents,
-      sort,
-      prefs.needsInputFirst,
       scope,
       where?.kind,
       where?.id,
       where?.kind === "client" ? where.hostId : undefined,
-      visits,
+      awaited,
     ],
   );
   // Rows keep their place while two of them trade it back and forth; see useSettledOrder.
@@ -111,16 +105,11 @@ export function useSessionListModel(view: "sessionList" | "navigator", selectedI
     JSON.stringify([
       prefs.filter,
       prefs.query,
-      groupBy,
       prefs.showSubagents,
-      sort,
-      prefs.needsInputFirst,
       scope?.id ?? null,
       where?.kind ?? null,
       where?.id ?? null,
       where?.kind === "client" ? where.hostId : null,
-      // The queue puts the open session on top at once, as herdr does.
-      queue ? selectedId : null,
     ]),
   );
   // Count matching session IDs, excluding an open row kept only for context.
@@ -129,25 +118,38 @@ export function useSessionListModel(view: "sessionList" | "navigator", selectedI
     const out: Partial<Record<NavFilter, number>> = {};
     for (const f of FILTER_VALUES) {
       out[f] = navRowCount(
-        f === prefs.filter
-          ? liveList
-          : buildSessionList(navInput, { ...navOpts, groupBy: "none", filter: f }),
+        f === prefs.filter ? liveList : buildHome(navInput, { ...navOpts, filter: f }),
       );
     }
     return out;
   }, [liveList]);
-  const latestNeedsInput = useMemo(() => navNeedsInput(liveList).first, [liveList]);
+  // The session that has waited on you longest: the first row under Needs you.
+  const latestNeedsInput = useMemo(
+    () =>
+      liveList.sections
+        .find((section) => section.key === HOME_SECTIONS.needs.key)
+        ?.rows.find((row) => !row.outside)?.session.id ?? null,
+    [liveList],
+  );
+  // What the run location hides: sessions on other hosts that need you.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: navOpts is rebuilt each render from these
+  const hiddenNeeds = useMemo(
+    () =>
+      where
+        ? Math.max(
+            0,
+            navRowCount(buildHome(navInput, { ...navOpts, where: null, filter: "attention" })) -
+              navRowCount(buildHome(navInput, { ...navOpts, filter: "attention" })),
+          )
+        : 0,
+    [liveList],
+  );
   // The keyboard's Alt+1..9 and next/previous follow what this list shows.
   const orderIds = useMemo(() => navOrderIds(list), [list]);
   const filterInfo: Record<NavFilter, { label: string; title?: string }> = {
-    active: { label: "Active", title: "Live sessions, and stopped ones that need you" },
-    attention: { label: "Needs input" },
-    current: {
-      label: "Current",
-      title: scope?.source
-        ? `Adds stopped sessions on ${scope.name}'s issues, and pinned ones`
-        : "Adds stopped sessions you have not closed",
-    },
+    active: { label: "All sessions" },
+    attention: { label: "Needs you" },
+    current: { label: "All sessions" },
     archived: {
       label: "Archived",
       title: "Sessions you closed, and ones whose branch landed",
@@ -156,10 +158,10 @@ export function useSessionListModel(view: "sessionList" | "navigator", selectedI
   // Sessions other runtimes own (session feeds): their own sections, the same filters applied.
   const feeds = useSessionFeeds();
   const scoped = !!scope;
+  const feedFilter = prefs.filter === "active" ? "current" : prefs.filter;
   const external = useMemo(
-    () =>
-      feedSections(feeds, hostsMap, { query: prefs.query, where, scoped, filter: prefs.filter }),
-    [feeds, hostsMap, prefs.filter, prefs.query, where, scoped],
+    () => feedSections(feeds, hostsMap, { query: prefs.query, where, scoped, filter: feedFilter }),
+    [feeds, hostsMap, feedFilter, prefs.query, where, scoped],
   );
   const externalCounts = useMemo(
     () => feedCounts(feeds, hostsMap, { query: prefs.query, where, scoped }),
@@ -187,7 +189,7 @@ export function useSessionListModel(view: "sessionList" | "navigator", selectedI
     setPrefs({
       ...prefs,
       query: "",
-      filter: prefs.filter === "attention" ? "active" : prefs.filter,
+      filter: "active",
     });
   };
   const outsideLabel = (r: NavOutside): string =>
@@ -200,8 +202,6 @@ export function useSessionListModel(view: "sessionList" | "navigator", selectedI
           : "Not active";
   const badges = useSessionBadges();
   const pending = useMemo(() => pendingTitles(interactions), [interactions]);
-  // One shared poll for every row; a reply usually lands as sessions settle, so sessions is the signal.
-  const families = useFamilies(sessions);
   const waiting = useMemo(() => waitingOf(families, sessions), [families, sessions]);
   return {
     stored,
@@ -230,9 +230,8 @@ export function useSessionListModel(view: "sessionList" | "navigator", selectedI
     archived,
     shownSessions,
     navInput,
-    queue,
-    visits,
     navOpts,
+    hiddenNeeds,
     liveList,
     list,
     counts,

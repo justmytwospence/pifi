@@ -31,6 +31,17 @@ export function screenChain(pathname: string, nav: Pick<NavLayout, "bar">): Scre
       if (seg.length === 5 && b === "external")
         return [...root("code"), { key: `external:${seg.slice(2).join("/")}`, path }];
       break;
+    case "projects": {
+      if (seg.length === 1) return root("projects");
+      const project = {
+        key: `project:${b}`,
+        path: `/projects/${encodeURIComponent(b ?? "")}`,
+      };
+      if (seg.length === 2) return [...root("projects"), { ...project, path }];
+      if (seg.length === 4 && c === "worktrees")
+        return [...root("projects"), project, { key: `worktree:${seg[3]}`, path }];
+      break;
+    }
     case "board":
       if (seg.length === 1) return root("board");
       break;

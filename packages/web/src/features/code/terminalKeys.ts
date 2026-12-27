@@ -1,4 +1,5 @@
 /** Pure helpers for the web terminal view. */
+import { isSuggestionSignal } from "@pifi/protocol";
 
 export const KEY_BAR: { label: string; data: string }[] = [
   { label: "Esc", data: "\x1b" },
@@ -9,6 +10,29 @@ export const KEY_BAR: { label: string; data: string }[] = [
   { label: "↓", data: "\x1b[B" },
   { label: "→", data: "\x1b[C" },
 ];
+
+/**
+ * The terminal input a shell offer carries for its next step, or neither. Anything but one signal
+ * of the plugin's exact form is ignored, so an offer can never type a key or text of its own.
+ */
+export function offerSignals(offer: { accept?: unknown; submit?: unknown }): {
+  accept?: string;
+  submit?: string;
+} {
+  const { accept, submit } = offer;
+  if (submit === undefined && isSuggestionSignal(accept)) return { accept };
+  if (accept === undefined && isSuggestionSignal(submit)) return { submit };
+  return {};
+}
+
+/**
+ * The raw shell command of an offer meant for a terminal (`!i make`, or a bare command), or null
+ * for a message or a Pi slash command, which belong in the composer.
+ */
+export function shellCommandOf(kind: "prompt" | "command", text: string): string | null {
+  if (kind !== "command" || text.startsWith("/")) return null;
+  return text.replace(/^!!?i\s+/, "");
+}
 
 /** Apply sticky Ctrl and Alt to the next key. */
 export function applyModifiers(data: string, mods: { ctrl: boolean; alt: boolean }): string {

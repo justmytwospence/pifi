@@ -1,12 +1,6 @@
 import type { UINode } from "@pifi/protocol";
 import { describe, expect, it } from "vitest";
-import {
-  DOCK_DRAG_PX,
-  defaultDockSize,
-  dragDockSize,
-  resolveDockSize,
-  stepDockSize,
-} from "../src/features/code/dockState";
+import { needsReader, requestFocus } from "../src/features/code/dockState";
 import { interaction } from "./fixtures";
 
 const plan: UINode = {
@@ -23,36 +17,45 @@ const form: UINode = {
   submitLabel: "Send",
   cancelLabel: "Cancel",
 };
+const waiting = [{ id: "a" }, { id: "b" }];
 
-describe("dock size", () => {
-  it("opens at the adapter's hint, else full for a plan or document", () => {
-    expect(defaultDockSize(interaction("a", { presentation: form, display: "full" }))).toBe("full");
-    expect(defaultDockSize(interaction("a", { kind: "plan", display: "dock" }))).toBe("half");
-    expect(defaultDockSize(interaction("a", { kind: "plan" }))).toBe("full");
-    expect(defaultDockSize(interaction("a", { presentation: plan }))).toBe("full");
-    expect(defaultDockSize(interaction("a", { presentation: form }))).toBe("half");
+describe("request focus", () => {
+  it("shows the oldest request until one is chosen", () => {
+    expect(requestFocus([], null, null)).toEqual({ state: "none" });
+    expect(requestFocus(waiting, null, null)).toEqual({ state: "current", id: "a" });
+    expect(requestFocus(waiting, null, "b")).toEqual({ state: "current", id: "b" });
+    expect(requestFocus(waiting, "b", "a")).toEqual({ state: "current", id: "b" });
   });
 
-  it("keeps the user's choice only for the dialogs pending when it was made", () => {
-    const cur = interaction("a", { presentation: form });
-    expect(resolveDockSize(undefined, null)).toBeNull();
-    expect(resolveDockSize(cur, { value: "peek", ids: ["a"] })).toBe("peek");
-    expect(resolveDockSize(cur, { value: "peek", ids: ["b"] })).toBe("half");
+  it("never puts another request in place of a missing one", () => {
+    expect(requestFocus(waiting, "gone", null)).toEqual({ state: "stale", id: "gone" });
+    expect(requestFocus([], "gone", null)).toEqual({ state: "stale", id: "gone" });
+    expect(requestFocus(waiting, null, "gone")).toEqual({ state: "stale", id: "gone" });
   });
 
-  it("steps and clamps", () => {
-    expect(stepDockSize("peek", -1)).toBe("peek");
-    expect(stepDockSize("full", 1)).toBe("full");
-    expect(stepDockSize("half", 1)).toBe("full");
-    expect(stepDockSize("half", -1)).toBe("peek");
+  it("forgets a shown request that closed with nothing else waiting", () => {
+    expect(requestFocus([], null, "gone")).toEqual({ state: "none" });
+  });
+});
+
+describe("the reader", () => {
+  it("takes plans, long requests and the adapter's full hint", () => {
+    expect(needsReader(interaction("a", { presentation: plan, display: "dock" }))).toBe(true);
+    expect(needsReader(interaction("a", { presentation: form, display: "full" }))).toBe(true);
+    expect(needsReader(interaction("a", { kind: "plan" }))).toBe(true);
+    const long: UINode = { t: "code", text: "line\n".repeat(30) };
+    expect(needsReader(interaction("a", { presentation: long }))).toBe(true);
   });
 
-  it("moves one size when a drag passes the threshold", () => {
-    expect(DOCK_DRAG_PX).toBe(40);
-    expect(dragDockSize("half", -39)).toBe("half");
-    expect(dragDockSize("half", -40)).toBe("full");
-    expect(dragDockSize("half", 40)).toBe("peek");
-    expect(dragDockSize("full", -100)).toBe("full");
-    expect(dragDockSize("peek", 100)).toBe("peek");
+  it("leaves short confirmations and forms inline", () => {
+    expect(needsReader(interaction("a", { presentation: form }))).toBe(false);
+    expect(needsReader(interaction("a", { kind: "plan", display: "dock" }))).toBe(false);
+    const confirm: UINode = {
+      t: "confirm",
+      message: "Run it?",
+      confirmLabel: "Yes",
+      cancelLabel: "No",
+    };
+    expect(needsReader(interaction("a", { presentation: confirm }))).toBe(false);
   });
 });

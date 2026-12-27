@@ -1,11 +1,21 @@
+// @vitest-environment happy-dom
 import type { Interaction, UINode } from "@pifi/protocol";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
-import { InteractionCard } from "../src/components/intent/InteractionCard";
-import type { DockController, DockSize } from "../src/features/code/dockState";
+import { MemoryRouter } from "react-router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { answeredHere, InteractionCard, lostHere } from "../src/components/intent/InteractionCard";
+import { dockDrafts, useDockStore, useRequestDock } from "../src/features/code/dockState";
 import { RequestDock } from "../src/features/code/RequestDock";
 import { TimelineRow } from "../src/features/code/TranscriptItems";
+import { apiPost } from "../src/sync/api";
+import { useSyncStore } from "../src/sync/store";
 import { interaction } from "./fixtures";
+
+vi.mock("../src/sync/api", async (original) => ({
+  ...(await original<typeof import("../src/sync/api")>()),
+  apiPost: vi.fn(),
+}));
 
 const options = ["Apple", "Pear"].map((v) => ({ value: v, label: v }));
 const select = (name: string, label: string) => ({ kind: "select" as const, name, label, options });
@@ -16,11 +26,10 @@ const form = (fields: ReturnType<typeof select>[]): UINode => ({
   submitLabel: "Send answer",
   cancelLabel: "Cancel",
 });
-const PLAN_TEXT = `# Ship it\n\n${"Plan body sentence. ".repeat(40)}`;
 const plan: UINode = {
   t: "section",
   children: [
-    { t: "markdown", text: PLAN_TEXT },
+    { t: "markdown", text: `# Ship it\n\n${"Plan body sentence. ".repeat(40)}` },
     {
       t: "actions",
       actions: [
@@ -30,220 +39,252 @@ const plan: UINode = {
     },
   ],
 };
-const row = (i: Interaction) =>
-  renderToStaticMarkup(
-    <TimelineRow
-      entry={{ type: "interaction", key: `interaction:${i.id}`, interaction: i }}
-      sessionId="ses_1"
-      interactionReadOnly={null}
-      highlightInteractionId={null}
-    />,
-  );
+const ask = (id: string, patch: Partial<Interaction> = {}) =>
+  interaction(id, {
+    title: `Request ${id}`,
+    presentation: form([select("q", "Pick a fruit")]),
+    createdAt: `2026-11-01T10:00:0${id.slice(-1)}.000Z`,
+    ...patch,
+  });
+const closed = (i: Interaction, summary: string): Interaction => ({
+  ...i,
+  revision: i.revision + 1,
+  state: "resolved",
+  resolution: { by: "terminal", summary, at: "2026-11-01T10:05:00.000Z" },
+});
 
-describe("request dock", () => {
-  it("shows a one-question form under one title, with its submit button", () => {
-    const html = renderToStaticMarkup(
-      <InteractionCard
-        mode="dock"
-        interaction={interaction("int_1", {
-          title: "Pick a fruit",
-          presentation: form([select("q", "Pick a fruit")]),
-        })}
-      />,
-    );
-    expect(html).toContain("<h3");
-    expect(html).toContain('<legend class="sr-only">Pick a fruit</legend>');
-    expect(html).not.toContain("Needs input");
-    expect(html).toContain("Send answer");
-    expect(html).not.toContain("Next");
+const put = (...items: Interaction[]) =>
+  act(() => {
+    for (const i of items) useSyncStore.getState().upsertInteraction(i);
   });
 
+function Session({ focus = null }: { focus?: string | null }) {
+  const dock = useRequestDock("ses_1", focus);
+  return (
+    <>
+      <RequestDock dock={dock} readOnlyReason={null} mobile />
+      <output data-testid="layout">{`${dock.expanded}/${dock.full}`}</output>
+      {!dock.expanded && <textarea aria-label="Composer" data-keyboard-composer />}
+    </>
+  );
+}
+const open = (focus: string | null = null) =>
+  render(
+    <MemoryRouter>
+      <Session focus={focus} />
+    </MemoryRouter>,
+  );
+const layout = () => screen.getByTestId("layout").textContent;
+const shownId = () => screen.queryByTestId("interaction-card")?.dataset.interactionId ?? null;
+
+beforeEach(() => {
+  useSyncStore.setState({ interactions: {}, synced: true });
+  useDockStore.setState({ bySession: {} });
+  dockDrafts.clear();
+  answeredHere.clear();
+  lostHere.clear();
+  vi.mocked(apiPost).mockReset();
+});
+afterEach(cleanup);
+
+describe("request dock", () => {
+  it("stands in for the composer with one card, and minimizes to a Respond strip", () => {
+    open();
+    expect(screen.queryByTestId("request-dock")).toBeNull();
+    put(ask("int_1"), ask("int_2"));
+    expect(layout()).toBe("true/false");
+    expect(screen.getAllByTestId("interaction-card")).toHaveLength(1);
+    expect(screen.getByText("1 of 2")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "View conversation" }));
+    expect(layout()).toBe("false/false");
+    expect(screen.queryByTestId("interaction-card")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Respond" }));
+    expect(shownId()).toBe("int_1");
+    expect(layout()).toBe("true/false");
+  });
+
+  it("opens again for a new request, unless the composer is being written in", () => {
+    put(ask("int_1"));
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "View conversation" }));
+    put(ask("int_2"));
+    expect(layout()).toBe("true/false");
+    fireEvent.click(screen.getByRole("button", { name: "View conversation" }));
+    const composer = screen.getByLabelText("Composer") as HTMLTextAreaElement;
+    composer.value = "half a thought";
+    composer.focus();
+    put(ask("int_3"));
+    expect(layout()).toBe("false/false");
+    expect(document.activeElement).toBe(composer);
+  });
+
+  it("takes the whole pane for a plan", () => {
+    put(ask("int_1", { presentation: plan }));
+    open();
+    expect(layout()).toBe("true/true");
+    expect(screen.getByTestId("document-interaction")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "View conversation" })).toBeTruthy();
+  });
+
+  it("keeps what was entered across minimizing and leaving", () => {
+    put(ask("int_1"));
+    const view = open();
+    fireEvent.click(screen.getByRole("radio", { name: "Pear" }));
+    fireEvent.click(screen.getByRole("button", { name: "View conversation" }));
+    view.unmount();
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "Respond" }));
+    expect((screen.getByRole("radio", { name: "Pear" }) as HTMLInputElement).checked).toBe(true);
+  });
+
+  it("says a linked request is gone instead of choosing another", () => {
+    put(ask("int_2"));
+    open("int_9");
+    expect(screen.getByText("This request is no longer waiting")).toBeTruthy();
+    expect(shownId()).toBeNull();
+    expect(layout()).toBe("false/false");
+    fireEvent.click(screen.getByRole("button", { name: "View current request" }));
+    expect(shownId()).toBe("int_2");
+  });
+
+  it("waits for the server's list before calling a link stale, then targets it once", () => {
+    useSyncStore.setState({ synced: false });
+    open("int_2");
+    expect(screen.queryByTestId("request-dock")).toBeNull();
+    put(ask("int_1"));
+    expect(screen.queryByTestId("request-dock")).toBeNull();
+    put(ask("int_2"));
+    act(() => useSyncStore.setState({ synced: true }));
+    expect(shownId()).toBe("int_2");
+    // The reader's later choice is not overridden by the same link.
+    fireEvent.click(screen.getByText("2 of 2"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "1. Request int_1" }));
+    expect(shownId()).toBe("int_1");
+  });
+
+  it("does not move on to a successor when the shown request closes elsewhere", () => {
+    put(ask("int_1"), ask("int_2"));
+    open();
+    expect(dockDrafts.has("int_1:1")).toBe(true);
+    put(closed(ask("int_1"), "Apple"));
+    expect(dockDrafts.has("int_1:1")).toBe(false);
+    expect(screen.getByText("This request is no longer waiting")).toBeTruthy();
+    expect(screen.getByText(/Request int_1 · Apple · by the terminal/)).toBeTruthy();
+    expect(screen.queryByRole("radio")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.getByRole("button", { name: "Respond" })).toBeTruthy();
+  });
+
+  it("moves on after this device's answer", async () => {
+    put(ask("int_1"), ask("int_2"));
+    vi.mocked(apiPost).mockImplementation(async () => ({
+      status: "ok",
+      interaction: closed(ask("int_1"), "Apple"),
+    }));
+    open("int_1");
+    fireEvent.click(screen.getByRole("radio", { name: "Apple" }));
+    fireEvent.click(screen.getByRole("button", { name: "Send answer" }));
+    await waitFor(() => expect(shownId()).toBe("int_2"));
+    expect(screen.queryByText("This request is no longer waiting")).toBeNull();
+    expect(dockDrafts.has("int_1:1")).toBe(false);
+  });
+
+  it("locks while sending and keeps the draft after a transient failure", async () => {
+    put(ask("int_1"));
+    let fail = () => {};
+    vi.mocked(apiPost).mockImplementation(
+      () =>
+        new Promise((_, reject) => {
+          fail = () => reject(new Error("offline"));
+        }),
+    );
+    open();
+    fireEvent.click(screen.getByRole("radio", { name: "Apple" }));
+    fireEvent.click(screen.getByRole("button", { name: "Send answer" }));
+    fireEvent.click(screen.getByRole("button", { name: "View conversation" }));
+    fireEvent.click(screen.getByRole("button", { name: "Respond" }));
+    expect((screen.getByRole("radio", { name: "Apple" }) as HTMLInputElement).disabled).toBe(true);
+    await act(async () => fail());
+    expect((screen.getByRole("radio", { name: "Apple" }) as HTMLInputElement).checked).toBe(true);
+    expect(apiPost).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("cards", () => {
+  const card = (i: Interaction, readOnly: string | null = null) =>
+    renderToStaticMarkup(<InteractionCard mode="dock" interaction={i} readOnlyReason={readOnly} />);
+
   it("steps through a form with several questions", () => {
-    const html = renderToStaticMarkup(
-      <InteractionCard
-        mode="dock"
-        interaction={interaction("int_1", {
-          title: "Two things",
-          presentation: form([select("a", "First question"), select("b", "Second question")]),
-        })}
-      />,
+    const html = card(
+      ask("int_1", { presentation: form([select("a", "First"), select("b", "Second")]) }),
     );
     expect(html).toContain('aria-label="Questions"');
-    expect(html).toContain("Question 2 of 2: Second question");
-    expect(html).toContain(">Next<");
-    expect(html).not.toContain("Send answer");
+    expect(html).toContain("Question 2 of 2: Second");
     expect(html.split("<fieldset").length - 1).toBe(1);
   });
 
-  it("keeps the whole form outside the dock", () => {
-    const html = renderToStaticMarkup(
-      <InteractionCard
-        interaction={interaction("int_1", {
-          title: "Two things",
-          presentation: form([select("a", "First question"), select("b", "Second question")]),
-        })}
-      />,
-    );
-    expect(html.split("<fieldset").length - 1).toBe(2);
-    expect(html).toContain("Needs input");
-    expect(html).not.toContain('aria-label="Questions"');
-  });
-
-  it("splits a plan into its text and its answers", () => {
-    const asked = interaction("int_1", { title: "Approve this plan?", presentation: plan });
-    const reader = renderToStaticMarkup(<InteractionCard mode="reader" interaction={asked} />);
-    expect(reader).toContain('data-testid="document-interaction"');
-    expect(reader).toContain("Plan body sentence.");
-    expect(reader).not.toContain("Approve the plan");
-    expect(reader).not.toContain("Keep planning");
-
-    const dock = renderToStaticMarkup(
-      <InteractionCard mode="dock" interaction={asked} planAnchorId="interaction-int_1" />,
-    );
-    expect(dock).toContain('data-testid="answer-bar"');
-    expect(dock).toContain("Approve the plan");
-    expect(dock).toContain("Keep planning");
-    expect(dock).toContain("Plan start");
-    expect(dock).not.toContain("Plan body sentence.");
-    expect(dock).not.toContain('data-testid="document-interaction"');
-  });
-
   it("says why a plan cannot be answered instead of offering its answers", () => {
-    const dock = renderToStaticMarkup(
-      <InteractionCard
-        mode="dock"
-        readOnlyReason="Host mac is offline."
-        interaction={interaction("int_1", { title: "Approve this plan?", presentation: plan })}
-      />,
-    );
-    expect(dock).toContain("Host mac is offline.");
-    expect(dock).not.toContain("Approve the plan");
-  });
-});
-
-describe("questions in the transcript", () => {
-  it("leaves a pending question to the dock", () => {
-    expect(row(interaction("int_1", { presentation: form([select("q", "Pick one")]) }))).toBe("");
-  });
-
-  it("keeps a pending plan's text", () => {
-    const html = row(interaction("int_1", { presentation: plan }));
-    expect(html).toContain('data-testid="interaction-card"');
+    const html = card(ask("int_1", { presentation: plan }), "Host mac is offline.");
     expect(html).toContain("Plan body sentence.");
+    expect(html).toContain("Host mac is offline.");
     expect(html).not.toContain("Approve the plan");
   });
 
-  it("shows an answered question as one line", () => {
-    const html = row(
-      interaction("int_1", {
-        title: "Pick a fruit",
-        state: "resolved",
-        resolution: { by: "dev_1", summary: "Apple", at: "2026-11-01T10:00:00.000Z" },
+  it("gives a device sign-in one view and one Cancel", () => {
+    const html = card({
+      ...ask("int_1", {
+        presentation: { t: "actions", actions: [{ id: "cancel", label: "Cancel sign-in" }] },
+      }),
+      devicePrompt: true,
+    } as Interaction);
+    expect(html).toContain("Waiting for the sign-in code");
+    expect(html).not.toContain("Cancel sign-in");
+    expect(html.split(">Cancel<").length - 1).toBe(1);
+  });
+
+  it("reports a terminal-only dialog without offering an answer", () => {
+    const html = card(
+      ask("int_1", {
+        state: "unsupported",
+        source: { kind: "unsupported_custom", title: null },
+        presentation: {
+          t: "section",
+          children: [
+            { t: "text", text: "Answer this in the terminal." },
+            { t: "actions", actions: [{ id: "abort", label: "Stop the run" }] },
+          ],
+        },
       }),
     );
+    expect(html).toContain("Answer this in the terminal.");
+    expect(html).not.toContain("<button");
+  });
+});
+
+describe("requests in the transcript", () => {
+  const row = (i: Interaction) =>
+    renderToStaticMarkup(
+      <TimelineRow
+        entry={{ type: "interaction", key: `interaction:${i.id}`, interaction: i }}
+        sessionId="ses_1"
+        interactionReadOnly={null}
+        highlightInteractionId={null}
+      />,
+    );
+
+  it("points a waiting request at the dock without drawing it twice", () => {
+    const html = row(ask("int_1", { presentation: plan }));
+    expect(html).toContain('data-testid="interaction-link"');
+    expect(html).toContain("Request int_1");
+    expect(html).not.toContain("Plan body sentence.");
+    expect(html).not.toContain("Approve the plan");
+  });
+
+  it("shows the outcome and who answered", () => {
+    const html = row(closed(ask("int_1"), "Apple"));
     expect(html).toContain('data-testid="interaction-outcome"');
-    expect(html).toContain("Pick a fruit");
     expect(html).toContain("Apple");
-    expect(html).toContain("Answered by a device");
-    expect(html).not.toContain("<h3");
-  });
-
-  it("names how an unanswered question closed", () => {
-    expect(row(interaction("int_1", { state: "expired" }))).toContain("expired");
-    expect(row(interaction("int_1", { state: "canceled" }))).toContain("canceled");
-  });
-});
-
-describe("dock sizes", () => {
-  const dockOf = (i: Interaction, size: DockSize): DockController => ({
-    pending: [i],
-    current: i,
-    index: 0,
-    size,
-    select: () => {},
-    setSize: () => {},
-  });
-  const render = (i: Interaction, size: DockSize, collapsed = false) =>
-    renderToStaticMarkup(
-      <RequestDock dock={dockOf(i, size)} readOnlyReason={null} collapsed={collapsed} mobile />,
-    );
-  const asked = interaction("int_1", {
-    title: "Pick a fruit",
-    presentation: form([select("q", "Pick a fruit")]),
-  });
-
-  it("half is the capped dock with a way to fold and to fill the screen", () => {
-    const html = render(asked, "half");
-    expect(html).toContain('data-size="half"');
-    expect(html).toContain("max-h-[45dvh]");
-    expect(html).toContain("Full screen");
-    expect(html).toContain("Fold the question");
-  });
-
-  it("full shows the whole plan", () => {
-    const html = render(
-      interaction("int_1", { title: "Approve this plan?", presentation: plan }),
-      "full",
-    );
-    expect(html).toContain('data-size="full"');
-    expect(html).toContain('data-testid="document-interaction"');
-    expect(html).toContain("Plan body sentence.");
-    expect(html).toContain("Approve the plan");
-    expect(html).toContain("Exit full screen");
-  });
-
-  it("peek, or a focused composer, shows only the title", () => {
-    const peek = render(asked, "peek");
-    expect(peek).toContain('data-size="peek"');
-    expect(peek).toContain("Show the question");
-    expect(peek).toContain(">Pick a fruit<");
-    expect(render(asked, "half", true)).toContain('data-size="peek"');
-  });
-});
-
-describe("dense dock", () => {
-  const dense = (title: string, presentation: UINode) =>
-    renderToStaticMarkup(
-      <InteractionCard
-        mode="dock"
-        dense
-        interaction={interaction("int_1", { title, presentation })}
-      />,
-    );
-  const described = (): UINode => ({
-    t: "form",
-    formId: "f",
-    fields: [
-      {
-        kind: "select",
-        name: "q",
-        label: "Pick",
-        options: [{ value: "a", label: "Apple", description: "A long description" }],
-      },
-    ],
-    submitLabel: "Send answer",
-    cancelLabel: "Cancel",
-  });
-
-  it("folds a long question to three lines", () => {
-    const long = dense("Why ".repeat(50), form([select("q", "Pick")]));
-    expect(long).toContain("line-clamp-3");
-    expect(long).toContain("Show more");
-    const short = dense("Pick a fruit", form([select("q", "Pick")]));
-    expect(short).not.toContain("line-clamp-3");
-    expect(short).not.toContain("Show more");
-  });
-
-  it("folds option descriptions and pins the submit row", () => {
-    const html = dense("Pick", described());
-    expect(html).toContain("line-clamp-2");
-    expect(html).toContain("sticky -bottom-3");
-    const roomy = renderToStaticMarkup(
-      <InteractionCard
-        mode="dock"
-        interaction={interaction("int_1", { title: "Pick", presentation: described() })}
-      />,
-    );
-    expect(roomy).not.toContain("line-clamp-2");
+    expect(html).toContain("by the terminal");
+    expect(row(ask("int_1", { state: "expired" }))).toContain("expired");
   });
 });

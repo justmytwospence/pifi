@@ -2,7 +2,11 @@ import type { Panel } from "@pifi/protocol";
 import { contributionKey } from "@pifi/protocol";
 
 export function adapterTabId(panel: Panel): `adapter:${string}` {
-  return `adapter:${encodeURIComponent(contributionKey(panel.adapterId, panel.contribution!.id))}`;
+  // Standard Pi text widgets are panels, not adapter contributions. Keep the two ID spaces apart.
+  if (!panel.contribution) {
+    return `adapter:panel:${encodeURIComponent(JSON.stringify([panel.adapterId, panel.slot]))}`;
+  }
+  return `adapter:${encodeURIComponent(contributionKey(panel.adapterId, panel.contribution.id))}`;
 }
 
 export function adapterCommandName(panel: Panel): string {

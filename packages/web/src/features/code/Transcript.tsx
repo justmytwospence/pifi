@@ -11,8 +11,8 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { useLocation } from "react-router";
 import { useDensity } from "../../app/density";
-import { isDocumentPresentation } from "../../components/intent/InteractionCard";
 import { Button } from "../../components/ui/Button";
 import { ErrorState, TranscriptLoading } from "../../components/ui/states";
 import { cn } from "../../lib/cn";
@@ -44,6 +44,7 @@ import {
   WorkingRow,
   WorkRow,
 } from "./TranscriptItems";
+import { keepViewState, type ReadingPlace, readViewState } from "./viewState";
 import { WorkspaceBoundary } from "./WorkspaceBoundary";
 
 function visibleKey(entries: FoldedEntry[], key: string): string | undefined {
@@ -51,6 +52,59 @@ function visibleKey(entries: FoldedEntry[], key: string): string | undefined {
     (entry) =>
       entry.key === key || (entry.type === "work" && entry.entries.some((e) => e.key === key)),
   )?.key;
+}
+
+/** A row's key that survives folding: a run of work goes by its first step. */
+function stableKey(entry: FoldedEntry): string {
+  return entry.type === "work" ? (entry.entries[0]?.key ?? entry.key) : entry.key;
+}
+
+/** The unseen count's baseline by the last step, so a run that grew still counts from there. */
+function stableBaseline(entries: FoldedEntry[], baselineKey: string | null): string | null {
+  const baseline = entries.find((entry) => entry.key === baselineKey);
+  return baseline?.type === "work" ? (baseline.entries.at(-1)?.key ?? null) : baselineKey;
+}
+
+const rowsOf = (el: HTMLElement) => el.querySelectorAll<HTMLElement>("[data-transcript-entry]");
+
+/** The first row in view and where it sits. Runs on every scroll, so it searches by halves. */
+function readingPlace(
+  el: HTMLElement,
+  entries: FoldedEntry[],
+  baselineKey: string | null,
+): ReadingPlace | undefined {
+  const rows = rowsOf(el);
+  const top = el.getBoundingClientRect().top;
+  let low = 0;
+  let high = rows.length - 1;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (rows[mid]!.getBoundingClientRect().bottom > top) high = mid;
+    else low = mid + 1;
+  }
+  const row = rows[low];
+  const at = row ? entries.findIndex((e) => e.key === row.dataset.transcriptEntry) : -1;
+  if (!row || at < 0) return;
+  return {
+    keys: entries
+      .slice(Math.max(0, at - 7), at + 1)
+      .reverse()
+      .map(stableKey),
+    offset: row.getBoundingClientRect().top - top,
+    baseline: stableBaseline(entries, baselineKey),
+  };
+}
+
+/** Put the place's row back where it was; false when none of its rows is loaded. */
+function scrollToPlace(el: HTMLElement, entries: FoldedEntry[], place: ReadingPlace): boolean {
+  for (const saved of place.keys) {
+    const key = visibleKey(entries, saved);
+    const row = key && [...rowsOf(el)].find((r) => r.dataset.transcriptEntry === key);
+    if (!row) continue;
+    el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - place.offset;
+    return true;
+  }
+  return false;
 }
 
 /**
@@ -73,8 +127,14 @@ const HIGHLIGHT_MS = 4000;
 /** A round floating control over the transcript. */
 const FLOAT =
   "tap inline-flex size-10 items-center justify-center rounded-full border border-border-strong bg-surface-2/90 text-muted shadow-pop backdrop-blur-xs transition-colors hover:text-text pifi-glass phone:border-transparent";
-/** Every row sits in one centered column so the left edge stays aligned; plans span the full width. */
-const ROW = "pifi-reading has-[[data-testid=document-interaction]]:max-w-none";
+/**
+ * Every row sits in one centered column so the left edge stays aligned. Prose keeps a reading
+ * measure; a row with code or a diff runs on to the pane's right edge.
+ */
+const ROW = cn(
+  "pifi-reading [&_.pifi-prose>:is(p,ul,ol,blockquote,h1,h2,h3,h4,h5,h6)]:max-w-[76ch]",
+  "has-[:is(pre,table)]:mr-0! has-[:is(pre,table)]:max-w-[calc(50%+var(--reading-width)/2-var(--reading-gutter))]!",
+);
 /** Space above a row: tool lines sit close together, a new turn stands apart. */
 export const SPACING = {
   compact: { none: "", tight: "mt-0.5", normal: "mt-1.5", turn: "mt-3" },
@@ -98,7 +158,7 @@ export interface TranscriptProps {
   onComment?: (quote: string, comment: string) => void;
   /** Scroll to and highlight a Pi entry id (from the Conversation Tree / Prompts sheet). */
   jumpToEntry?: { entryId: string; key: number } | null;
-  /** Hidden behind a full-size dock. */
+  /** Hidden behind the request dock's full reader. */
   hidden?: boolean;
   /** Height of the composer lying over the transcript's end; the last row clears it. */
   bottomInset?: number;
@@ -111,7 +171,7 @@ export interface TranscriptProps {
  * Session transcript with scroll anchoring: it follows new content only when
  * the reader is already at the bottom; otherwise "Jump to latest (N)" shows
  * the unseen count and the viewport stays put. Loading older pages keeps the
- * reading position.
+ * reading position, and so does mounting again for the same session.
  */
 export function Transcript({
   sessionId,
@@ -148,13 +208,7 @@ export function Transcript({
   const entries = useMemo(
     () =>
       foldTimeline(
-        // A pending question is in the dock; only a plan's text keeps a row here.
-        transcriptEntries(
-          buildTimeline(t.items, streams, pending),
-          pending,
-          (i) => isDocumentPresentation(i.presentation),
-          answeredByQuestion,
-        ),
+        transcriptEntries(buildTimeline(t.items, streams, pending), answeredByQuestion),
         busy,
         level,
       ),
@@ -198,6 +252,12 @@ export function Transcript({
   );
   const [baselineKey, setBaselineKey] = useState<string | null>(null);
   const prependHeight = useRef<number | null>(null);
+  /** A kept place still to go back to. */
+  const returning = useRef<ReadingPlace | null>(null);
+  const returnAttempts = useRef(0);
+  /** The place gone back to, to hold it while the composer's height arrives. */
+  const restored = useRef<{ place: ReadingPlace; top: number } | null>(null);
+  const shownSession = useRef<string | null>(null);
   const [highlight, setHighlight] = useState<string | null>(null);
   const [highlightItemId, setHighlightItemId] = useState<string | null>(null);
 
@@ -221,17 +281,14 @@ export function Transcript({
       if (i === -1) i = rows.length - 1;
       const row = rows[i];
       if (!row) return;
-      const baseline = entries.find((entry) => entry.key === baselineKey);
       outputSnapshot.current = {
         expanded: expandedOutput,
         preceding: entries
           .slice(0, i + 1)
           .reverse()
-          .map((entry) =>
-            entry.type === "work" ? (entry.entries[0]?.key ?? entry.key) : entry.key,
-          ),
+          .map(stableKey),
         offset: row.getBoundingClientRect().top - top,
-        baseline: baseline?.type === "work" ? (baseline.entries.at(-1)?.key ?? null) : baselineKey,
+        baseline: stableBaseline(entries, baselineKey),
       };
     },
     [entries, expandedOutput, baselineKey],
@@ -241,11 +298,17 @@ export function Transcript({
     0,
   );
 
-  // Reset per session.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reset when the session changes
-  useEffect(() => {
-    atBottomRef.current = true;
-    setAtBottom(true);
+  // Per session: follow the bottom, or go back to where this reader was. Before the effects below,
+  // and once per session: showing a kept screen again must not forget where it stands.
+  useLayoutEffect(() => {
+    if (shownSession.current === sessionId) return;
+    shownSession.current = sessionId;
+    const place = readViewState(sessionId).place ?? null;
+    returning.current = place;
+    returnAttempts.current = 0;
+    restored.current = null;
+    atBottomRef.current = !place;
+    setAtBottom(!place);
     setBaselineKey(null);
     prependHeight.current = null;
     setHighlightItemId(null);
@@ -262,6 +325,7 @@ export function Transcript({
     const el = scrollRef.current;
     if (!el) return;
     if (el.clientHeight === 0) return; // hidden tab
+    if (returning.current) return; // not there yet
     const top = el.scrollTop;
     savedTop.current = top;
     const dist = el.scrollHeight - top - el.clientHeight;
@@ -272,6 +336,12 @@ export function Transcript({
       setBaselineKey(at ? null : lastKey);
     }
     if (!at) showControls();
+    // Sign-out empties the store: nothing is kept from a transcript that is no longer there.
+    if (useSyncStore.getState().transcripts[sessionId]?.loaded) {
+      // Leaving the bottom counts from the last row; `baselineKey` has not caught up yet.
+      const baseline = baselineKey ?? lastKey;
+      keepViewState(sessionId, { place: at ? undefined : readingPlace(el, entries, baseline) });
+    }
     if (top < LOAD_OLDER_THRESHOLD_PX) requestOlder();
   };
 
@@ -310,36 +380,17 @@ export function Transcript({
         savedTop.current = el.scrollTop;
       }
     }
-    if (atBottomRef.current) {
-      // A new plan awaiting approval: show its start (the answer bar is pinned), not its end.
-      const last = entries[entries.length - 1];
-      const doc =
-        last?.type === "interaction" && isDocumentPresentation(last.interaction.presentation)
-          ? el.querySelector<HTMLElement>('[data-testid="document-interaction"]:last-of-type')
-          : null;
-      if (doc) el.scrollTop = Math.max(0, doc.offsetTop - 8);
-      else el.scrollTop = el.scrollHeight;
-    }
+    if (atBottomRef.current) el.scrollTop = el.scrollHeight;
   }, [entries.length, lastKey, firstKey, streamSize, t.loaded, working, expandedOutput]);
 
   // Keep the bottom in view when the scroller changes height (the dock appears, the phone keyboard
-  // opens). A plan awaiting approval shows its start, not its end.
-  const planLast = useRef(false);
-  const lastEntry = entries[entries.length - 1];
-  const lastAskedId =
-    lastEntry?.type === "interaction"
-      ? lastEntry.interaction.id
-      : lastEntry?.type === "item" && lastEntry.item.kind === "interaction"
-        ? lastEntry.item.data.interactionId
-        : null;
-  const lastAsked = lastAskedId ? pending.find((i) => i.id === lastAskedId) : undefined;
-  planLast.current = !!lastAsked && isDocumentPresentation(lastAsked.presentation);
+  // opens).
   useEffect(() => {
     const el = scrollRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(() => {
       setCramped(el.clientHeight > 0 && el.clientHeight < CRAMPED_PX);
-      if (atBottomRef.current && !planLast.current) el.scrollTop = el.scrollHeight;
+      if (atBottomRef.current) el.scrollTop = el.scrollHeight;
     });
     ro.observe(el);
     return () => ro.disconnect();
@@ -349,44 +400,61 @@ export function Transcript({
   // biome-ignore lint/correctness/useExhaustiveDependencies: follows the inset only
   useLayoutEffect(() => {
     const el = scrollRef.current;
-    if (el && atBottomRef.current && !planLast.current) el.scrollTop = el.scrollHeight;
+    if (!el) return;
+    if (atBottomRef.current) el.scrollTop = el.scrollHeight;
+    // Untouched since it was restored: the shorter scroller can now reach the place exactly.
+    else if (restored.current && el.scrollTop === restored.current.top) {
+      scrollToPlace(el, entries, restored.current.place);
+      restored.current.top = savedTop.current = el.scrollTop;
+    }
   }, [bottomInset]);
 
   // Showing the Chat tab again: back to the bottom, or to where the reader was.
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!active || !el) return;
-    if (atBottomRef.current && planLast.current) {
-      // A plan awaiting approval shows its start, not its end.
-      const doc = el.querySelector<HTMLElement>(
-        '[data-testid="document-interaction"]:last-of-type',
-      );
-      el.scrollTop = doc ? Math.max(0, doc.offsetTop - 8) : el.scrollHeight;
-      return;
-    }
     el.scrollTop = atBottomRef.current ? el.scrollHeight : savedTop.current;
   }, [active]);
 
-  // Opening a session with a plan awaiting approval lands on the plan, once.
-  const landed = useRef<string | null>(null);
+  // Back to the kept place, once its row is rendered. After the effect above, which would put a
+  // new scroller at the top.
   useLayoutEffect(() => {
-    if (!active || !t.loaded || landed.current === sessionId) return;
-    const doc = [...pending].reverse().find((i) => isDocumentPresentation(i.presentation));
-    landed.current = sessionId;
-    if (!doc || focusInteractionId) return;
-    const el = document.getElementById(interactionDomId(doc.id));
-    if (!el || !scrollRef.current) return;
-    atBottomRef.current = false;
-    setAtBottom(false);
-    setBaselineKey(lastKey);
-    scrollRef.current.scrollTop = Math.max(0, el.offsetTop - 8);
+    const el = scrollRef.current;
+    const place = returning.current;
+    if (!place || !active || !el || !t.loaded) return;
+    const found = scrollToPlace(el, entries, place);
+    if (!found) {
+      // It may be in an older page: load a few pages back.
+      if (t.loading) return;
+      if (t.hasMore && !t.error && returnAttempts.current < 5) {
+        returnAttempts.current++;
+        requestOlder();
+        return;
+      }
+    }
+    returning.current = null;
+    // Gone, or it all fits now: follow the bottom again.
+    if (!found || (el.clientHeight > 0 && el.scrollHeight <= el.clientHeight)) {
+      keepViewState(sessionId, { place: undefined });
+      atBottomRef.current = true;
+      setAtBottom(true);
+      el.scrollTop = el.scrollHeight;
+      return;
+    }
+    savedTop.current = el.scrollTop;
+    restored.current = { place, top: el.scrollTop };
+    setBaselineKey(place.baseline && (visibleKey(entries, place.baseline) ?? place.baseline));
   });
 
-  // Deep link: scroll to and highlight the interaction once it is rendered.
+  // Deep link: scroll to and highlight the interaction once it is rendered. Once per arrival: a
+  // new mount of the same history entry keeps the reader's place instead.
+  const { key: arrival } = useLocation();
   const handled = useRef<string | null>(null);
   const olderAttempts = useRef(0);
   useLayoutEffect(() => {
     if (!focusInteractionId || handled.current === focusInteractionId || !t.loaded) return;
+    const link = `${arrival}:${focusInteractionId}`;
+    if (readViewState(sessionId).focused === link) return;
     const target = document.getElementById(interactionDomId(focusInteractionId));
     if (!target) {
       // It may be in an older page: load a few pages back.
@@ -398,8 +466,11 @@ export function Transcript({
     }
     handled.current = focusInteractionId;
     olderAttempts.current = 0;
-    // A pending question is in the dock, outside this scroller: nothing to scroll to.
+    keepViewState(sessionId, { focused: link });
+    // A pending question is answered in the dock: the transcript stays where it is.
+    if (pending.some((i) => i.id === focusInteractionId)) return;
     if (!scrollRef.current?.contains(target)) return;
+    returning.current = restored.current = null;
     atBottomRef.current = false;
     setAtBottom(false);
     setBaselineKey(lastKey);
@@ -439,6 +510,7 @@ export function Transcript({
     }
     handledJump.current = jumpToEntry.key;
     jumpAttempts.current = 0;
+    returning.current = restored.current = null;
     atBottomRef.current = false;
     setAtBottom(false);
     setBaselineKey(lastKey);
@@ -450,6 +522,8 @@ export function Transcript({
   const jumpToLatest = () => {
     const el = scrollRef.current;
     if (!el) return;
+    returning.current = restored.current = null;
+    keepViewState(sessionId, { place: undefined });
     atBottomRef.current = true;
     setAtBottom(true);
     setBaselineKey(null);
@@ -464,6 +538,7 @@ export function Transcript({
   const jumpPrompt = (dir: -1 | 1) => {
     const scroller = scrollRef.current;
     if (!scroller) return;
+    returning.current = restored.current = null;
     const nodes = [...scroller.querySelectorAll<HTMLElement>("[data-user-message]")];
     if (nodes.length === 0) return;
     const top = scroller.scrollTop;
@@ -500,6 +575,7 @@ export function Transcript({
   const keyAction = (action: TranscriptAction) => {
     const scroller = scrollRef.current;
     if (!scroller?.isConnected || !visible(scroller)) return;
+    returning.current = restored.current = null;
     const page = scroller.clientHeight;
     switch (action) {
       case "previousCheckpoint":
@@ -639,7 +715,11 @@ export function Transcript({
                         <WorkRow
                           entries={entry.entries}
                           summary={entry.summary}
-                          live={entry.live}
+                          live={
+                            entry.live &&
+                            pending.length === 0 &&
+                            session?.runtime !== "waiting_input"
+                          }
                           startAt={entry.startAt}
                           sessionId={sessionId}
                           interactionReadOnly={interactionReadOnly}

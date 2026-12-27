@@ -23,11 +23,7 @@ import { useDensity } from "../../app/density";
 import { useBreakpoint } from "../../app/useBreakpoint";
 import { CodeBlock } from "../../components/intent/CodeBlock";
 import { DiffView } from "../../components/intent/DiffView";
-import {
-  byLabel,
-  InteractionCard,
-  isDocumentPresentation,
-} from "../../components/intent/InteractionCard";
+import { byLabel, InteractionCard } from "../../components/intent/InteractionCard";
 import { Markdown } from "../../components/intent/Markdown";
 import { UINodeRenderer } from "../../components/intent/UINodeRenderer";
 import { isUnsupported } from "../../components/intent/unsupported";
@@ -50,6 +46,7 @@ import { isAdapterViewStale, STALE_ADAPTER_VIEW } from "./AdapterPanel";
 import { toastOutcome } from "./adapterActions";
 import { codeApi } from "./api";
 import { useCodeContext } from "./context";
+import { openRequest } from "./dockState";
 import { useNow } from "./hooks";
 import { UserMessageMenu } from "./MessageActions";
 import {
@@ -303,7 +300,7 @@ function UserMessage({
       data-user-message={item.id}
       data-entry-id={item.data.entryId ?? undefined}
       aria-label={`You, ${formatTime(item.at)}`}
-      className="group/msg relative flex min-w-0 flex-col"
+      className="group/msg relative flex max-w-[76ch] min-w-0 flex-col"
     >
       <div
         {...(phone ? press : {})}
@@ -1121,13 +1118,13 @@ function InteractionEntry({
   highlight: boolean;
 }) {
   const pending = interaction.state === "pending";
-  const unsupported = isUnsupported(interaction);
-  // A pending question is answered in the dock; only a plan's text stays here.
-  if (pending && !unsupported && !isDocumentPresentation(interaction.presentation)) return null;
-  const card = pending || unsupported;
+  // A terminal-only dialog has no dock: its card here is the whole of it.
+  const local = isUnsupported(interaction) && interaction.resolution === null;
   return (
     <div
-      data-testid={card ? "interaction-card" : "interaction-outcome"}
+      data-testid={
+        pending ? "interaction-link" : local ? "interaction-card" : "interaction-outcome"
+      }
       data-interaction-id={interaction.id}
       data-state={interaction.state}
       className={cn(
@@ -1135,14 +1132,23 @@ function InteractionEntry({
         highlight && "ring-2 ring-accent ring-offset-2 ring-offset-bg",
       )}
     >
-      {card ? (
+      {pending ? (
+        // The request dock is the one place to answer: history only points to it.
+        <button
+          type="button"
+          id={interactionDomId(interaction.id)}
+          onClick={() => openRequest(interaction.sessionId, interaction.id)}
+          className="tap flex w-full min-w-0 items-center gap-1.5 rounded px-1 text-left text-sm hover:bg-surface-2"
+        >
+          <MessageCircleQuestion aria-hidden className="size-3.5 shrink-0 text-warning" />
+          <span className="min-w-0 truncate">{interaction.title}</span>
+          <span className="shrink-0 font-medium text-accent-ink">Respond</span>
+        </button>
+      ) : local ? (
         <InteractionCard
           id={interactionDomId(interaction.id)}
           interaction={interaction}
-          mode={pending && !unsupported ? "reader" : "card"}
-          readOnlyReason={
-            interaction.state === "pending" || interaction.state === "unsupported" ? readOnly : null
-          }
+          readOnlyReason={readOnly}
           className="w-full"
         />
       ) : (
@@ -1166,6 +1172,7 @@ function InteractionOutcome({ id, interaction }: { id: string; interaction: Inte
         <span className="sr-only">Question: </span>
         {interaction.title}
         <span className="text-text"> · {outcome}</span>
+        {r && <span> · by {byLabel(r.by)}</span>}
       </p>
     </div>
   );

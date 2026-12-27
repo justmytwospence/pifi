@@ -67,14 +67,38 @@ describe("describeSessionRow", () => {
   });
 });
 
+describe("a waiting row", () => {
+  const waiting = (question: string | null, local: string | null) =>
+    ({
+      ...row({ attention: true, bucket: "needs_input" }),
+      host: "Mac",
+      wait: { kind: "input", since: "", question, local, interactionId: null },
+    }) as NavRow;
+  it("leads with the question and says where it is", () => {
+    const v = describeSessionRow(waiting("Allow this change?", null), {
+      ...opts,
+      pending: "Allow this change?",
+    });
+    expect(v.title).toBe("Allow this change?");
+    expect(v.meta).toBe(`Mac · storefront · checkout-retry · ${row().session.title}`);
+    expect(v.showPreview).toBe(false);
+  });
+  it("says a terminal-only wait needs the local Pi", () => {
+    const v = describeSessionRow(waiting(null, "trust prompt"), opts);
+    expect(v.title).toBe("Retry declined card payments");
+    expect(v.preview).toBe("Local Pi required · trust prompt");
+    expect(v.previewOnLine2).toBe(true);
+    expect(v.previewTone).toBe("warning");
+  });
+});
+
 describe("emptyListTitle", () => {
   const base = { query: "", whereName: null, scopeName: null };
   it("names the filter, the place, or the search", () => {
     expect(emptyListTitle({ ...base, filter: "attention" })).toBe("Nothing needs your input");
-    expect(emptyListTitle({ ...base, filter: "active" })).toBe("No active sessions");
+    expect(emptyListTitle({ ...base, filter: "active" })).toBe("No sessions yet");
     expect(emptyListTitle({ ...base, filter: "archived" })).toBe("No archived sessions");
-    expect(emptyListTitle({ ...base, filter: "current" })).toBe("No sessions yet");
-    expect(emptyListTitle({ ...base, filter: "current", whereName: "laptop" })).toBe(
+    expect(emptyListTitle({ ...base, filter: "active", whereName: "laptop" })).toBe(
       "No sessions in laptop",
     );
     expect(emptyListTitle({ ...base, filter: "active", query: "x" })).toBe("No matches");

@@ -15,7 +15,6 @@
 :root {
   color-scheme: light dark;
   --rail-width: 64px;
-  --rail-expanded-width: 200px;
   --tabbar-space: 68px;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
@@ -154,7 +153,7 @@ html[data-density="comfortable"] {
   --pifi-diff-del-strong: color-mix(in oklab, var(--pifi-danger) 30%, var(--pifi-diff-del));
 }
 
-/* The desktop page sheet (AppShell, CodeDesktop). Inside it the page background is the surface. */
+/* The desktop page sheet (AppShell, CodeLayout). Inside it the page background is the surface. */
 .pifi-canvas {
   --pifi-bg: var(--pifi-surface);
   background-color: var(--pifi-surface);
@@ -351,12 +350,26 @@ html[data-density="comfortable"] {
 }
 
 @layer components {
+  .pifi-list [aria-current="page"] {
+    background: var(--pifi-accent-soft);
+    color: var(--pifi-text);
+  }
+  .pifi-list [data-keyboard-item] {
+    scroll-margin-block: 0.75rem;
+  }
+
   /* 44x44 minimum on touch devices (spec 10). */
   @media (pointer: coarse) {
     .tap {
       min-height: 44px;
       min-width: 44px;
     }
+  }
+
+  /* Approval text must be readable in full, including long flags and paths. */
+  .pifi-dock .pifi-code pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
 
   /* Tool, thinking and work rows in the transcript: one height per density, whatever the row. */

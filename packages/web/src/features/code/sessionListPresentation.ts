@@ -17,6 +17,7 @@ import {
   rowPreview,
   type StatusBucket,
 } from "./model";
+import type { HomeRow } from "./sessionHome";
 
 /** The status each status group stands for: its heading's pill, and the native list's. */
 export const BUCKET_STATUS: Record<StatusBucket, StatusInfo> = {
@@ -38,7 +39,7 @@ export interface NavPrefs {
   rev?: number;
 }
 
-export const FILTER_VALUES = ["active", "attention", "current", "archived"] as const;
+export const FILTER_VALUES = ["active", "attention", "archived"] as const;
 
 export function defaultPrefs(): NavPrefs {
   return {
@@ -120,6 +121,10 @@ export function describeSessionRow(
   },
 ): SessionRowView {
   const { session, where, issue, name } = row;
+  // A home row carries what it waits on; the question leads and the session says where.
+  const { wait, host } = row as Partial<HomeRow>;
+  const question = wait?.kind === "input" ? wait.question : null;
+  const local = wait?.local ? `Local Pi required · ${wait.local}` : null;
   const status = row.attention ? RUNTIME_STATUS.waiting_input : rowStatusFor(row);
   const branch = row.branch !== session.title && row.branch !== row.project ? row.branch : null;
   const identity =
@@ -128,10 +133,19 @@ export function describeSessionRow(
           .filter(Boolean)
           .join(" · ")
       : name.context;
-  const meta = [identity, issue ? `#${issue.number}` : null].filter(Boolean).join(" · ");
+  const meta = (
+    question || local
+      ? [host, row.project, row.branch, session.title].filter(
+          (part, index, parts) => part && parts.indexOf(part) === index,
+        )
+      : [identity, issue ? `#${issue.number}` : null]
+  )
+    .filter(Boolean)
+    .join(" · ");
   // A question or a failure is shown at every density; an ordinary reply from Standard up.
-  const urgent = !!o.pending?.trim() || session.runtime === "failed";
-  const preview = rowPreview(session, o.pending);
+  const pending = question ? null : o.pending;
+  const urgent = !!local || !!pending?.trim() || session.runtime === "failed";
+  const preview = local ?? (question ? null : rowPreview(session, pending));
   const showPreview = !!preview && preview.trim() !== name.primary;
   const pills: SessionRowPill[] = [];
   if (row.leaves)
@@ -156,12 +170,15 @@ export function describeSessionRow(
     pills.push({ id: "badge", text: b.text, title: b.text, tone: b.tone ?? "muted" });
   return {
     status,
-    title: name.primary,
+    title: question ?? name.primary,
     meta,
-    avatar: identity && row.project && o.groupBy !== "project" ? row.project : null,
+    avatar:
+      !question && !local && identity && row.project && o.groupBy !== "project"
+        ? row.project
+        : null,
     preview,
     previewOnLine2: urgent && showPreview,
-    previewTone: o.pending?.trim() ? "warning" : "muted",
+    previewTone: local || pending?.trim() ? "warning" : "muted",
     showPreview,
     showWhere: !!where && (o.groupBy !== "host" || where.kind === "terminal"),
     time: shortActivity(session.lastActivityAt, o.now),
@@ -181,11 +198,9 @@ export function emptyListTitle(o: {
   const inWhat = what ? ` in ${what}` : "";
   return o.filter === "attention"
     ? `Nothing needs your input${inWhat}`
-    : o.filter === "active"
-      ? `No active sessions${inWhat}`
-      : o.filter === "archived"
-        ? `No archived sessions${inWhat}`
-        : what
-          ? `No sessions${inWhat}`
-          : "No sessions yet";
+    : o.filter === "archived"
+      ? `No archived sessions${inWhat}`
+      : what
+        ? `No sessions${inWhat}`
+        : "No sessions yet";
 }

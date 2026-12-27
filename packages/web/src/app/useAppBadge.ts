@@ -2,7 +2,7 @@ import { iconBadgeCount, noticeCounts } from "@pifi/protocol";
 import { useEffect, useMemo, useRef } from "react";
 import { toast } from "../components/ui/Toast";
 import { inApp, viewingSession } from "../presence";
-import { setAppBadge } from "../push";
+import { refreshPushSubscription, setAppBadge } from "../push";
 import { useWaitingNotices } from "../sync/notices";
 import { useSyncStore } from "../sync/store";
 
@@ -14,6 +14,9 @@ import { useSyncStore } from "../sync/store";
  * skips the session already on screen. The icon is written only from live state (never the offline
  * cache), and again whenever the app returns or the service worker has written it, so a number
  * set while the app slept cannot outlive the next look at it.
+ *
+ * The same two moments (back in the foreground, connection recovered) re-register a granted push
+ * subscription.
  */
 export function useAppBadge(open: (url: string) => void): void {
   const list = useWaitingNotices();
@@ -41,6 +44,17 @@ export function useAppBadge(open: (url: string) => void): void {
       document.removeEventListener("visibilitychange", reassert);
       navigator.serviceWorker?.removeEventListener("message", onMessage);
     };
+  }, []);
+
+  useEffect(() => {
+    if (live) void refreshPushSubscription();
+  }, [live]);
+  useEffect(() => {
+    const revalidate = () => {
+      if (document.visibilityState === "visible") void refreshPushSubscription();
+    };
+    document.addEventListener("visibilitychange", revalidate);
+    return () => document.removeEventListener("visibilitychange", revalidate);
   }, []);
 
   const known = useRef<Set<string> | null>(null);

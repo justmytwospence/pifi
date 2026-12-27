@@ -10,8 +10,8 @@ type Tone = "warning" | "success" | "info" | "danger";
 const VariantContext = createContext<Variant>("inset");
 
 /**
- * A list of rows. On a phone "inset" is an inset-grouped card and "plain" a full-width list with
- * hairlines (tokens.css `.pifi-group`, `.pifi-item`); wide, both are today's bordered rows.
+ * Inset and full-width lists share row spacing, hairlines and focus treatment. The inset
+ * variant adds a page gutter on narrow screens, not another card around the rows.
  */
 export function List({
   variant = "inset",
@@ -28,12 +28,7 @@ export function List({
     <VariantContext.Provider value={variant}>
       <ul
         aria-label={label}
-        className={cn(
-          variant === "inset" &&
-            "pifi-group md:overflow-hidden md:rounded-lg md:border md:border-border md:bg-surface",
-          "min-w-0",
-          className,
-        )}
+        className={cn("pifi-list min-w-0", variant === "inset" && "pifi-group", className)}
       >
         {children}
       </ul>
@@ -142,8 +137,8 @@ export function ListRow({
   const cls = cn(
     variant === "inset" ? "pifi-cell" : "pifi-item",
     ROW_WIDE,
-    "w-full min-w-0 items-center",
-    (to || onPress) && "tap active:bg-surface-2 md:hover:bg-surface-2",
+    "w-full min-w-0 items-center focus-visible:-outline-offset-2",
+    (to || onPress) && "tap active:bg-surface-2 hover:bg-surface-2",
     className,
   );
   const keyboard = rest["data-keyboard-item"] ? { "data-keyboard-item": true } : {};

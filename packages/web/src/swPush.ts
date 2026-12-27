@@ -5,6 +5,27 @@ import type { PushPayload } from "@pifi/protocol";
 type Show = Extract<PushPayload, { type: "show" }>;
 export type BadgePush = Extract<PushPayload, { type: "badge" }>;
 
+/** Paths the server answers itself: never a page of the app. */
+export const SERVER_PATHS = /^\/(api|ws|adapter-frames|healthz|readyz)(\/|$)/;
+
+/**
+ * Where a notification may lead: a relative path of this app, its query (`?interaction=`) kept.
+ * Anything else, an absolute or protocol-relative URL included, opens Activity.
+ */
+export function appPath(raw: unknown): string {
+  const origin = "https://app.invalid";
+  if (typeof raw !== "string" || !raw.startsWith("/")) return "/attention";
+  let url: URL;
+  try {
+    url = new URL(raw, origin);
+  } catch {
+    return "/attention";
+  }
+  const outside = url.origin !== origin || url.pathname.startsWith("//");
+  if (outside || SERVER_PATHS.test(url.pathname)) return "/attention";
+  return url.pathname + url.search + url.hash;
+}
+
 export const FALLBACK_PUSH: Show = {
   type: "show",
   title: "PiFi",
@@ -56,7 +77,7 @@ export function parsePushData(data: { json(): unknown; text(): string } | null):
       badgeRev: v.badgeRev as number,
       title: v.title,
       body: v.body,
-      url: v.url,
+      url: appPath(v.url),
     };
   }
   if (v?.type === "clear" && isString(v.tag)) {
@@ -69,7 +90,7 @@ export function parsePushData(data: { json(): unknown; text(): string } | null):
       ...(v.reason === "seen" ? { reason: "seen" as const } : {}),
       ...(isString(v.title) ? { title: v.title } : {}),
       ...(isString(v.body) ? { body: v.body } : {}),
-      ...(isString(v.url) ? { url: v.url } : {}),
+      ...(isString(v.url) && appPath(v.url) === v.url ? { url: v.url } : {}),
     };
   }
   if (
@@ -84,7 +105,7 @@ export function parsePushData(data: { json(): unknown; text(): string } | null):
       title: v.title,
       body: v.body,
       tag: v.tag,
-      url: v.url,
+      url: appPath(v.url),
       renotify: v.renotify === true,
       ...(num(v.timestamp) === undefined ? {} : { timestamp: num(v.timestamp) }),
       ...(num(v.badge) === undefined ? {} : { badge: num(v.badge) }),
@@ -94,6 +115,15 @@ export function parsePushData(data: { json(): unknown; text(): string } | null):
     };
   }
   return FALLBACK_PUSH;
+}
+
+/**
+ * Where a settled notification leads: the coordinator names the session, and a notification about
+ * one request keeps naming it, so a later tap shows how that one ended, not the next one.
+ */
+function settledUrl(next: string | undefined, was: string | undefined): string | undefined {
+  if (next && was?.startsWith(`${next}?`) && was.includes("interaction=")) return was;
+  return next ?? was;
 }
 
 /**
@@ -120,7 +150,7 @@ export function settledNotice(
       silent: true,
       renotify: false,
       data: {
-        url: next.url ?? (isString(was.url) ? was.url : "/attention"),
+        url: settledUrl(next.url, isString(was.url) ? was.url : undefined) ?? "/attention",
         resolved: true,
         ...family,
       },
@@ -448,7 +478,7 @@ export function settleInFamily(
           ...m,
           title: next.title ?? m.title,
           body: next.body ?? m.body,
-          url: next.url ?? m.url,
+          url: settledUrl(next.url, m.url) ?? m.url,
           resolved: true as const,
         }
       : m,

@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { CountBadge } from "../components/ui/Badge";
 import {
+  activityCount,
   batchRefreshKey,
   linkedToAutomation,
   openAttentionCount,
@@ -31,11 +32,8 @@ export function NavBadge({
   return <SessionsBadge compact={compact} className={className} />;
 }
 
-/**
- * What the Attention destination counts: one row per item, per coordinated batch with requests,
- * and per decision that sits with neither (the Attention page's Open tab counts the same way).
- */
-export function useAttentionBadgeCount(): number {
+/** Open items and decisions, and the batches they may fold into. */
+function useAttentionFacts() {
   const open = useOpenAttention();
   const tasks = useSyncStore((s) => s.tasks);
   const { decisions } = useOpenDecisions();
@@ -48,7 +46,23 @@ export function useAttentionBadgeCount(): number {
     [open, decisions, tasks],
   );
   const { batches } = useBatches({ enabled: linked, refreshKey });
+  return { open, tasks, decisions, batches };
+}
+
+/**
+ * What the Activity destination counts: one row per item, per coordinated batch with requests,
+ * and per decision that sits with neither (its Open tab counts the same way).
+ */
+export function useAttentionBadgeCount(): number {
+  const { open, tasks, decisions, batches } = useAttentionFacts();
   return openAttentionCount(open, decisions, Date.now(), tasks, batches);
+}
+
+/** The part of that count the Sessions list has no row for: its one Activity row. */
+export function useActivityCount(): number {
+  const { open, tasks, decisions, batches } = useAttentionFacts();
+  const sessions = useSyncStore((s) => s.sessions);
+  return activityCount(open, decisions, sessions, Date.now(), tasks, batches);
 }
 
 /** Sessions other runtimes own that wait on you or failed (session feeds): counted once, in the web's badge. */

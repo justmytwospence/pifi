@@ -1,6 +1,29 @@
 # Notifications
 
-A notification means a session is waiting on you. There is at most one per session, it updates in place as the session moves on, and it goes away when nothing is waiting. [Attention](model.md) stays the source of truth: the Attention page, the nav badge and the app icon badge are drawn from the same facts as the notifications.
+A notification means a session is waiting on you. There is at most one per session, it updates in place as the session moves on, and it goes away when nothing is waiting. The coordinator's attention record stays the source of truth: Needs you on Sessions, the Activity page, the nav badge and the app icon badge are drawn from the same facts as the notifications, never from what a device's notification tray holds.
+
+## Set up this device
+
+More has one **Notifications** entry that shows what is true for this device now:
+
+| State | Meaning, and what to do |
+|---|---|
+| Install on Home Screen | iPhone and iPad get push only in the installed web app. Add PiFi to the Home Screen and open it from that icon ([iOS Home Screen push](deployment.md#ios-home-screen-push)) |
+| Enable notifications | Tap to subscribe. PiFi never asks for permission on its own when it starts |
+| Blocked in system settings | Allow notifications for the site or the installed app in the system or browser settings |
+| Reconnect notifications | Permission is granted and the subscription has to be registered again |
+| On | This device is subscribed |
+
+Setup explains the away delay, offers a test notification and shows which device is subscribed. A granted subscription is checked again when the app returns to the foreground and after it recovers, without registering a second one. A test or push that was accepted for delivery has not necessarily been seen: look at the device. The iOS app gets no push ([platforms](platforms.md#what-is-not-there)).
+
+## Opening a notification
+
+A tap goes to **the exact request**, not a session list: the command or question, its scope and its choices.
+
+- It works from a cold start, in an app that is already open, and after signing in first. Only links to PiFi's own paths are opened.
+- If that request was already answered, in the terminal or on another device, you see its outcome (**This request is no longer waiting**) and a **View current request** action when another is waiting. PiFi never selects the next approval for you.
+- A question that is still waiting stays actionable after you have opened it.
+- Opening one session of a family does not mark the others read.
 
 ## What notifies
 
@@ -12,7 +35,7 @@ A notification means a session is waiting on you. There is at most one per sessi
 | Finished | a session that is not a task finished a turn you have not read | `Finished: <first line of the last reply>` |
 | Cache expiring | an opted-in session's prompt cache is about to lapse | `Prompt cache expires in N min…` |
 
-A notification for a session that another session started ends with `Started by <that session>`, and on the Attention page its item reads `for <that session>`, or `blocking <that session>` (listed first) when the starter is waiting on its reply.
+A notification for a session that another session started ends with `Started by <that session>`, and on the Activity page its item reads `for <that session>`, or `blocking <that session>` (listed first) when the starter is waiting on its reply.
 
 ### Families of sessions
 
@@ -32,8 +55,8 @@ A session with several waits shows the most urgent (the order above). Task sessi
 - Input on a computer means the web app's own keyboard, pointer and touch, and on a Mac the host agent's system-wide input idle time, so working in herdr, an editor or any other app counts. Other systems fall back to the web app's input.
 - A held notification is sent when presence changes: when you step away, or when you stop watching the session.
 - Nothing new is sent for a session you are watching (open in a visible tab or focused in a terminal client such as herdr or tmux, with input within the away time).
-- **In the app, nothing pops up.** A device whose PiFi window is visible and focused (the installed app open on a phone, the focused tab on a computer) gets no notification at all: the app shows a short toast instead ("Shop · Retry declined card: Needs input: ...", with Open), and not for the session already on screen. The Attention badge counts it either way. A computer's window that is visible but not focused still gets notifications.
-- Once you have seen a session on any device (watching it, with input after the wait began), its notification clears on every device, even if the wait itself (a question, a review) is still open, and it is not sent again until a new wait replaces it. The Attention page and the badges still count it.
+- **In the app, nothing pops up.** A device whose PiFi window is visible and focused (the installed app open on a phone, the focused tab on a computer) gets no notification at all: the app shows a short toast instead ("Shop · Retry declined card: Needs input: ...", with Open), and not for the session already on screen. The Activity and Sessions badges count it either way. A computer's window that is visible but not focused still gets notifications.
+- Once you have seen a session on any device (watching it, with input after the wait began), its notification clears on every device, even if the wait itself (a question, a review) is still open, and it is not sent again until a new wait replaces it. Sessions, Activity and the badges still show it.
 
 Each device reports whether it is a phone or a desktop (from its user agent) every time it connects, so an Android browser tab is treated as a phone and an installed desktop app as a computer.
 

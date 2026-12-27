@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   afterClick,
+  appPath,
   FALLBACK_PUSH,
   groupedShow,
   isNewerBadge,
@@ -611,5 +612,47 @@ describe("serialQueue", () => {
     await expect(first).rejects.toThrow("boom");
     await expect(second).resolves.toBe(2);
     expect(order).toEqual(["first", "second"]);
+  });
+});
+
+describe("notification links", () => {
+  const exact = "/code/ses_a?interaction=int_1";
+
+  it("keeps a relative app path with its query and sends anything else to Activity", () => {
+    expect(appPath(exact)).toBe(exact);
+    expect(appPath("/tasks/t1")).toBe("/tasks/t1");
+    for (const bad of [
+      "https://evil.example/x",
+      "//evil.example/x",
+      "/\\evil.example/x",
+      "/\t/evil.example",
+      "/.//evil.example",
+      "javascript:alert(1)",
+      "code/ses_a",
+      "/api/logout",
+      "",
+      7,
+      undefined,
+    ]) {
+      expect(appPath(bad)).toBe("/attention");
+    }
+    const shown = parsePushData(
+      json({ type: "show", title: "t", body: "b", tag: "x", url: "https://evil.example/" }),
+    );
+    expect(shown).toMatchObject({ type: "show", url: "/attention" });
+    expect(parsePushData(json({ type: "clear", tag: "x", url: "//evil.example" }))).toEqual({
+      type: "clear",
+      tag: "x",
+    });
+  });
+
+  it("a settled notification still names the request it was about, not the next one", () => {
+    const prev = { title: "t", body: "b", data: { url: exact } };
+    const next = { url: "/code/ses_a" };
+    expect(settledNotice("session-ses_a", prev, next).options.data.url).toBe(exact);
+    expect(settledNotice("session-ses_a", prev, { url: "/code/ses_b" }).options.data.url).toBe(
+      "/code/ses_b",
+    );
+    expect(settledNotice("session-ses_a", null, next).options.data.url).toBe("/code/ses_a");
   });
 });

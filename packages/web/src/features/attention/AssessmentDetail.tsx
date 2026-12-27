@@ -40,7 +40,6 @@ import { errorMessage } from "../../sync/api";
 import { useSyncStore } from "../../sync/store";
 import { itemLabel, itemStatus } from "../automations/items";
 import { DecisionCard } from "../decisions/DecisionCard";
-import { useCoverAskCorner } from "../desk/AskCorner";
 import {
   ASSESSMENT_LABEL,
   type AssessmentKind,
@@ -711,7 +710,6 @@ function GuidanceBox({
   submitLabel?: string;
   onChanged: () => void;
 }) {
-  useCoverAskCorner();
   const key = draftKey(review.taskId, review.runId);
   const [draft, setDraft] = useState(() => sessionStorage.getItem(key) ?? "");
   const [busy, setBusy] = useState(false);

@@ -1,70 +1,83 @@
-import { Pencil } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { NavBadge } from "../../app/NavBadge";
-import { NavigationEditor } from "../../app/NavigationEditor";
-import { useNavLayout } from "../../app/navigation";
+import { DESTINATIONS, MORE_GROUPS } from "../../app/navigation";
+import { BACK_STATE } from "../../app/useBackTo";
 import { useBreakpoint } from "../../app/useBreakpoint";
 import { Button } from "../../components/ui/Button";
-import { List, ListRow } from "../../components/ui/List";
-import { Sheet } from "../../components/ui/Overlay";
+import { ListRow, ListSection } from "../../components/ui/List";
 import { Screen } from "../../components/ui/Screen";
+import { getOverseer } from "../desk/api";
 import { usePalette } from "../palette/registry";
+import { NotificationEntry } from "../settings/NotificationsSection";
 
-/** Mobile "More": the destinations that are not in the bottom bar, and Edit to choose them. */
+/**
+ * An enabled assistant keeps a way to its switch, so it is never a running service nobody can
+ * find. Read once when More opens.
+ */
+function useAssistantEnabled(): boolean {
+  const [enabled, setEnabled] = useState(false);
+  useEffect(() => {
+    let live = true;
+    getOverseer().then(
+      (s) => live && setEnabled(s?.settings?.enabled === true),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+  return enabled;
+}
+
+/** "More": everything that is not Sessions or Projects. */
 export default function MoreView() {
-  const { more } = useNavLayout();
-  const [editing, setEditing] = useState(false);
   // Keyboard shortcuts only matter with a keyboard: not on a phone.
   const phone = useBreakpoint() === "mobile";
-  const edit = (
-    <Button
-      size="sm"
-      variant="ghost"
-      icon={<Pencil className="size-4" />}
-      onClick={() => setEditing(true)}
-    >
-      Edit
-    </Button>
-  );
+  const assistant = useAssistantEnabled();
   return (
-    <Screen
-      largeTitle
-      title="More"
-      actions={
-        phone
-          ? [
-              {
-                id: "edit",
-                label: "Edit",
-                icon: <Pencil />,
-                symbol: "pencil",
-                onPress: () => setEditing(true),
-              },
-            ]
-          : [{ id: "edit", label: "Edit", node: edit }]
-      }
-    >
+    <Screen largeTitle title="More">
       <div className="mx-auto flex w-full max-w-xl flex-col gap-3 px-4 pt-3 pb-4 phone:px-0 phone:pt-0">
         <div
           tabIndex={-1}
           data-keyboard-scope
           data-keyboard-default
-          className="focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+          className="flex flex-col gap-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
         >
-          <List variant="inset" label="More navigation">
-            {more.map(({ id, to, label, description, icon: Icon, badge }) => (
-              <ListRow
-                key={id}
-                to={to}
-                data-keyboard-item
-                leading={<Icon aria-hidden />}
-                title={label}
-                subtitle={description}
-                trailing={badge && <NavBadge kind={badge} compact={false} />}
-                chevron
-              />
-            ))}
-          </List>
+          {MORE_GROUPS.map((group) => (
+            <ListSection key={group.label} title={group.label}>
+              {group.ids.map((navId) => {
+                const { to, label, description, icon: Icon, badge } = DESTINATIONS[navId];
+                return (
+                  <ListRow
+                    key={to}
+                    to={to}
+                    state={BACK_STATE}
+                    data-keyboard-item
+                    leading={<Icon aria-hidden />}
+                    title={label}
+                    subtitle={description}
+                    trailing={badge && <NavBadge kind={badge} compact={false} />}
+                    chevron
+                  />
+                );
+              })}
+              {group.label === "Manage" && (
+                <>
+                  <NotificationEntry />
+                  {assistant && (
+                    <ListRow
+                      to="/settings/ask"
+                      state={BACK_STATE}
+                      data-keyboard-item
+                      title="Ask PiFi"
+                      subtitle="Enabled: where it runs and what wakes it"
+                      chevron
+                    />
+                  )}
+                </>
+              )}
+            </ListSection>
+          ))}
         </div>
         <Button variant="secondary" onClick={() => usePalette.getState().openSessions()}>
           Go to session
@@ -75,19 +88,6 @@ export default function MoreView() {
           </Button>
         )}
       </div>
-      <Sheet
-        open={editing}
-        onClose={() => setEditing(false)}
-        title="Edit navigation"
-        description="Choose the bottom bar and the order of every page."
-        footer={
-          <Button variant="primary" onClick={() => setEditing(false)}>
-            Done
-          </Button>
-        }
-      >
-        <NavigationEditor />
-      </Sheet>
     </Screen>
   );
 }

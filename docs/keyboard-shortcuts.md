@@ -1,6 +1,6 @@
 # Keyboard shortcuts
 
-PiFi is built to run from the keyboard, in the spirit of herdr and tmux but without a prefix key: chords that work everywhere, plus a Vim layer outside text fields. Every key is bound to a named action, listed in the **Keyboard shortcuts** guide (press **?** outside a text field, or use the palette), and any of them can be changed under [Custom keys](#custom-keys). Terminals own their keyboard input, apart from the Alt chords and the palette key. Enter activates only the focused link or button: navigation never sends a message, approves a request or runs an automation by itself.
+PiFi is built to run from the keyboard, in the spirit of herdr and tmux but without a prefix key: chords that work everywhere, plus a Vim layer outside text fields. Every key is bound to a named action, listed in the **Keyboard shortcuts** guide (press **?** outside a text field, or use the palette), and any of them can be changed under [Custom keys](#custom-keys). Terminals own their keyboard input, apart from the Alt chords and the palette key. Enter activates only the focused link or button: navigation never sends a message, approves a request or runs an automation by itself. No routine action requires a shortcut: each one has a visible control.
 
 ## Everywhere
 
@@ -8,11 +8,11 @@ Chords work wherever focus is, in the prompt box and the terminal view too (a di
 
 | Keys | Action |
 |---|---|
-| `Ctrl+J` / `Ctrl+K` | Next / previous session in the sidebar, then the cursor is in its prompt box. Works outside text fields, in the prompt box and in the sidebar search |
+| `Ctrl+J` / `Ctrl+K` | Next / previous session in the Sessions list, then the cursor is in its prompt box. Works outside text fields, in the prompt box and in the list's search |
 | `Ctrl+Enter` or `Alt+J` | The next session that needs you (below) |
 | `Alt+G` | [Go to session](#go-to-session): every open session, with what it last said or asks beside the list |
 | `Alt+K` / `Alt+Shift+K` | Back to the session you were on before / forward again; `Ctrl+O`, `[ q` and `Ctrl+I` outside text fields, with `Ctrl+6` for the alternate |
-| `Alt+1` to `Alt+9` | The Nth session in the sidebar. Hold Alt for a moment and the sidebar shows the digits |
+| `Alt+1` to `Alt+9` | The Nth session in the Sessions list, counting down Needs you, Working and Recent. Hold Alt for a moment and the list shows the digits |
 | `Alt+H` / `Alt+L` | Previous / next pane |
 | `Alt+Space` | The [leader menu](#leader-menu) |
 | `Alt+N` | New session |
@@ -20,7 +20,7 @@ Chords work wherever focus is, in the prompt box and the terminal view too (a di
 | `Alt+[` / `Alt+]` | Previous / next inspector tab. The arrows beside the tabs go back and forward through what you looked at instead: tabs, files, diffs and steps |
 | `Alt+W` | Close the file tab in the viewer |
 | `Alt+,` | Settings |
-| `Cmd+K` (`Ctrl+K` elsewhere) | Command palette. Start the query with `?` (alone, it suggests questions for the page) to ask PiFi, with this page's session or task as context; the answer shows in the palette (`Tab` asks a follow-up, `Cmd+Enter` continues on the Ask page) |
+| `Cmd+K` (`Ctrl+K` elsewhere) | Command palette: search, jump and run actions |
 
 Off a Mac `Ctrl+K` opens the palette, so "previous session" stays on `Alt+K` there; the guide lists such clashes under "Taken by PiFi".
 
@@ -32,7 +32,7 @@ Off a Mac `Ctrl+K` opens the palette, so "previous session" stays on `Alt+K` the
 
 ### Which session is next
 
-`Ctrl+Enter` and `Alt+J` follow an attention queue (the order of herdr's agent cycle): sessions that need input and that you have not opened since they asked come first, then finished or failed sessions you have not read, then sessions that need input and you have seen, then everything else, the one you visited longest ago first. With nothing waiting it simply goes round, so repeated presses visit every session. It only visits the sessions the sidebar shows, with its current filter, scope and search; archived sessions and subagents are skipped. Choose **Sort by › Queue** in the sidebar's View options to see that order as one list: the open session on top, then the one `Ctrl+Enter` goes to next, and so on, in one list. With it, `Alt+2` is the next session too.
+`Ctrl+Enter` and `Alt+J` follow an attention queue (the order of herdr's agent cycle): sessions that need input and that you have not opened since they asked come first, then finished or failed sessions you have not read, then sessions that need input and you have seen, then everything else, the one you visited longest ago first. With nothing waiting it simply goes round, so repeated presses visit every session. It only visits the sessions the Sessions list shows, with its current host filter, scope and search; archived sessions and subagents are skipped. The list itself is ordered as Needs you, Working and Recent ([the specification](spec.md#navigator)), which `Ctrl+J`, `Ctrl+K` and `Alt+1` to `Alt+9` follow; **Open what has waited longest** in the list's host and scope menu goes straight to the oldest request.
 
 ## Prompt box
 
@@ -66,7 +66,7 @@ Outside text fields and terminals, with **Vim-style navigation** on (the default
 | `/` | Focus this view's search, or open the palette if none is visible |
 | `i` | Focus the prompt box |
 | `Enter` on a session row | Open it and focus its prompt |
-| `g c` `g b` `g a` `g t` `g q` `g o` `g m` `g s` | Go to Sessions, Board, Attention, Tasks, Queue, Automations, Time, Settings |
+| `g c` `g b` `g a` `g t` `g q` `g o` `g m` `g s` | Go to Sessions, Board, Activity, Tasks, Queue, Automations, Time, Settings |
 | `d d` | Archive the session (the focused row, else the open one); a toast offers Undo |
 | `u` | Reopen the last session archived from the keyboard or a swipe |
 | `] q` | The next session that needs you |
@@ -80,7 +80,7 @@ Outside text fields and terminals, with **Vim-style navigation** on (the default
 | `?` | The shortcuts guide |
 | `Esc` | Dismiss the top popup, or leave a text field without clearing it |
 
-Stop has no single-key binding here because it cannot be undone: use the leader menu's `s`, or `Ctrl+C` in the prompt box. A sequence expires after 800 ms and is cancelled by changing focus or route. Navigation never wraps at the end of a list. In Attention the focused row is nonactivating; Tab into its controls to act. File trees support `j/k/h/l`, menus `j/k/G` and tablists `h/l`; these do not change arrows, Home/End or Tab.
+Stop has no single-key binding here because it cannot be undone: use the leader menu's `s`, or `Ctrl+C` in the prompt box. A sequence expires after 800 ms and is cancelled by changing focus or route. Navigation never wraps at the end of a list. In Activity the focused row is nonactivating; Tab into its controls to act. File trees support `j/k/h/l`, menus `j/k/G` and tablists `h/l`; these do not change arrows, Home/End or Tab.
 
 ## Leader menu
 
@@ -123,7 +123,7 @@ Settings > This device > Keyboard has a JSON box. Each context maps action ids (
 
 ## Palette and widgets
 
-The command palette opens with **Cmd+K** on a Mac or **Ctrl+K** elsewhere. Its search always accepts plain text, including `j`, `k`, `g`, `/` and `?`. Typing always goes into the search, wherever focus is, and one Escape closes the palette in any mode. Results are grouped by kind with the matched letters highlighted; use arrows or **Ctrl+j/n** and **Ctrl+k/p** to select one and Enter to activate it. When Ask PiFi is on, the last row asks it the search as a question. If nothing matches, press Down then Enter to select and send that question; Enter alone does nothing. In the prompt box, Ctrl+j/k/n/p move through an open completion list instead of switching sessions or browsing history, and the first Escape dismisses that list. Native text editing, IME composition, form controls and the Pi terminal are not intercepted by the plain-letter keys.
+The command palette opens with **Cmd+K** on a Mac or **Ctrl+K** elsewhere. Its search always accepts plain text, including `j`, `k`, `g`, `/` and `?`. Typing always goes into the search, wherever focus is, and one Escape closes the palette in any mode. Results are grouped by kind with the matched letters highlighted; use arrows or **Ctrl+j/n** and **Ctrl+k/p** to select one and Enter to activate it. If nothing matches, it says **No results**; a search never sends a question to a model. In the prompt box, Ctrl+j/k/n/p move through an open completion list instead of switching sessions or browsing history, and the first Escape dismisses that list. Native text editing, IME composition, form controls and the Pi terminal are not intercepted by the plain-letter keys.
 
 ## Vim editing in the prompt box
 

@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   isUnsupported,
-  messageMode,
   UNSUPPORTED_FALLBACK_COPY,
-  unsupportedView,
+  unsupportedCopy,
 } from "../src/components/intent/unsupported";
 import { interaction } from "./fixtures";
 
@@ -39,38 +38,22 @@ function unsupported(patch = {}) {
 }
 
 describe("unsupported interactions", () => {
-  it("offers the host's alternatives until one is chosen", () => {
+  it("reports what the host says, whatever actions an older host offers", () => {
     const i = unsupported();
     expect(isUnsupported(i)).toBe(true);
-    expect(unsupportedView(i)).toEqual({
-      answerable: true,
-      copy: RPC_COPY,
-      actions: [
-        { id: "abort", label: "Stop the run", tone: "danger" },
-        { id: "message", label: "Send a message to Pi", tone: "primary" },
-      ],
-    });
-    const chosen = unsupported({
-      resolution: { by: "dev_a", summary: "Stop the run", at: "2026-11-01T10:00:00.000Z" },
-    });
-    expect(unsupportedView(chosen).answerable).toBe(false);
+    expect(unsupportedCopy(i)).toBe(RPC_COPY);
   });
 
-  it("normalizes legacy terminal descriptions even after a terminal answer", () => {
+  it("normalizes legacy terminal descriptions", () => {
     const i = unsupported({
       presentation: { t: "section", children: [{ t: "text", text: LEGACY_TERMINAL_COPY }] },
-      resolution: {
-        by: "terminal",
-        summary: "Answered in the terminal",
-        at: "2026-11-01T10:00:00.000Z",
-      },
     });
-    expect(unsupportedView(i)).toMatchObject({ copy: TERMINAL_COPY, answerable: false });
+    expect(unsupportedCopy(i)).toBe(TERMINAL_COPY);
   });
 
   it("uses new terminal descriptions and a neutral fallback for missing text", () => {
     const terminal = unsupported({ presentation: { t: "text", text: TERMINAL_COPY } });
-    expect(unsupportedView(terminal).copy).toBe(TERMINAL_COPY);
+    expect(unsupportedCopy(terminal)).toBe(TERMINAL_COPY);
     const blank = unsupported({
       presentation: {
         t: "section",
@@ -80,18 +63,6 @@ describe("unsupported interactions", () => {
         ],
       },
     });
-    expect(unsupportedView(blank).copy).toBe(UNSUPPORTED_FALLBACK_COPY);
-  });
-
-  it("falls back to stop/message when the presentation has no actions", () => {
-    const i = unsupported({ presentation: { t: "text", text: "unsupported" } });
-    expect(unsupportedView(i).actions.map((a) => a.id)).toEqual(["abort", "message"]);
-  });
-
-  it("queues the message as a follow-up while Pi is working", () => {
-    expect(messageMode("running")).toBe("followUp");
-    expect(messageMode("waiting_input")).toBe("followUp");
-    expect(messageMode("idle")).toBe("prompt");
-    expect(messageMode(undefined)).toBe("prompt");
+    expect(unsupportedCopy(blank)).toBe(UNSUPPORTED_FALLBACK_COPY);
   });
 });

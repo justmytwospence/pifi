@@ -32,8 +32,11 @@ import { parseFileQuery, searchFiles } from "./fileSearch";
 import type { SessionContext } from "./hooks";
 import { useWorkspacePaths } from "./useWorkspacePaths";
 import { useWorkspaceTools } from "./useWorkspaceTools";
+import { type FilesSearch, keepViewState, readViewState, useKeptState } from "./viewState";
 
 type Listing = FileEntry[] | "loading" | { error: unknown };
+
+const NO_SEARCH: FilesSearch = { mode: "name", filter: "", changedOnly: false };
 
 function relPath(e: FileEntry, ws: { path: string }, dir: string): string {
   if (e.path) return e.path.startsWith(`${ws.path}/`) ? e.path.slice(ws.path.length + 1) : e.path;
@@ -67,8 +70,8 @@ function Highlighted({ text, hits }: { text: string; hits?: number[] }) {
 }
 
 /**
- * Workspace browser: a tree with change markers and a filter. A file opens in the viewer (the
- * main pane); `reveal` (a folder in the viewer's breadcrumbs) opens the tree at that folder.
+ * Workspace browser at every width: a tree with change markers and a filter, with taller rows for
+ * touch. A file opens in the reader; `reveal` (a folder in its breadcrumbs) opens the tree there.
  */
 export function FilesTab({
   ctx,
@@ -83,8 +86,8 @@ export function FilesTab({
   const connected = ctx.link === "connected";
   const [listings, setListings] = useState<Map<string, Listing>>(new Map());
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const [filter, setFilter] = useState("");
-  const [changedOnly, setChangedOnly] = useState(false);
+  const [search, setSearch] = useKeptState(ctx.session.id, "files", NO_SEARCH);
+  const { mode, filter, changedOnly } = search;
   const [focused, setFocused] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const { openDocument } = useCodeContext();
@@ -102,6 +105,8 @@ export function FilesTab({
   }, [changed]);
 
   const wsId = ws?.id;
+  /** The latest read of each folder. */
+  const reads = useRef(new Map<string, symbol>());
   const load = useCallback(
     (dir: string, force = false) => {
       if (!wsId) return;
@@ -110,10 +115,14 @@ export function FilesTab({
         if (cur && !force && (cur === "loading" || Array.isArray(cur))) return prev;
         return new Map(prev).set(dir, "loading");
       });
-      codeApi.files(wsId, dir).then(
-        (entries) => setListings((prev) => new Map(prev).set(dir, entries)),
-        (error) => setListings((prev) => new Map(prev).set(dir, { error })),
-      );
+      // A listing of another workspace, or one overtaken by a later read, is dropped.
+      const read = Symbol(dir);
+      reads.current.set(dir, read);
+      const keep = (listing: Listing) => {
+        if (reads.current.get(dir) !== read) return;
+        setListings((prev) => new Map(prev).set(dir, listing));
+      };
+      codeApi.files(wsId, dir).then(keep, (error: unknown) => keep({ error }));
     },
     [wsId],
   );
@@ -122,6 +131,7 @@ export function FilesTab({
   useEffect(() => {
     if (!wsId || !connected) return;
     setListings(new Map());
+    reads.current.clear();
     load("", true);
     for (const d of expanded) load(d, true);
   }, [wsId, connected]);
@@ -134,7 +144,6 @@ export function FilesTab({
     for (const d of dirs) load(d);
   }, [activePath, load]);
 
-  const [mode, setMode] = useState<"name" | "contents">("name");
   const { tools, recheck } = useWorkspaceTools(ctx);
   // The empty name field offers the files opened last while it has the focus.
   const [searching, setSearching] = useState(false);
@@ -149,9 +158,11 @@ export function FilesTab({
   // biome-ignore lint/correctness/useExhaustiveDependencies: once per request
   useEffect(() => {
     if (!reveal) return;
-    setMode("name");
-    setFilter("");
-    setChangedOnly(false);
+    // A new mount sees the last request again: the tree opens, the search since then stays.
+    if (readViewState(ctx.session.id).revealed !== reveal.nonce) {
+      keepViewState(ctx.session.id, { revealed: reveal.nonce });
+      setSearch(NO_SEARCH);
+    }
     const dirs = reveal.dir ? ancestors(`${reveal.dir}/x`) : [];
     setExpanded((prev) => new Set([...prev, ...dirs]));
     for (const d of dirs) load(d);
@@ -267,7 +278,7 @@ export function FilesTab({
               type="button"
               title={d.path}
               onClick={() => openDocument?.({ kind: "file", path: d.path }, { pin: true })}
-              className="flex h-8 w-full min-w-0 items-center gap-2 rounded px-2 text-left font-mono text-xs hover:bg-surface-2"
+              className="flex h-8 w-full min-w-0 items-center gap-2 rounded px-2 text-left font-mono text-xs hover:bg-surface-2 pointer-coarse:h-11"
             >
               <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-warning" />
               <span className="min-w-0 truncate">{d.path}</span>
@@ -282,7 +293,7 @@ export function FilesTab({
           data-keyboard-search
           placeholder={changedOnly ? "Search changed files" : "Go to file"}
           value={filter}
-          onChange={(e) => setFilter(e.target.value)}
+          onChange={(e) => setSearch((s) => ({ ...s, filter: e.target.value }))}
           onFocus={() => setSearching(true)}
           onBlur={() => setSearching(false)}
           onKeyDown={(e) => {
@@ -304,7 +315,7 @@ export function FilesTab({
           aria-pressed={changedOnly}
           className={cn(changedOnly && "bg-accent-soft text-accent")}
           icon={<GitCompare className="size-4" />}
-          onClick={() => setChangedOnly((v) => !v)}
+          onClick={() => setSearch((s) => ({ ...s, changedOnly: !s.changedOnly }))}
         />
       </div>
       {recent.length > 0 && (
@@ -318,7 +329,7 @@ export function FilesTab({
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => openFile(rel)}
               onDoubleClick={() => openFile(rel, true)}
-              className="flex h-8 w-full min-w-0 items-center rounded px-2 text-left font-mono text-xs hover:bg-surface-2"
+              className="flex h-8 w-full min-w-0 items-center rounded px-2 text-left font-mono text-xs hover:bg-surface-2 pointer-coarse:h-11"
             >
               <span className="min-w-0 truncate">{rel}</span>
             </button>
@@ -389,7 +400,7 @@ export function FilesTab({
                   onFocus={() => setFocused(rel)}
                   style={{ paddingLeft: 8 + depth * 14 }}
                   className={cn(
-                    "flex h-8 w-full min-w-0 items-center gap-1.5 rounded pr-2 text-left text-subhead hover:bg-surface-2",
+                    "flex h-8 w-full min-w-0 items-center gap-1.5 rounded pr-2 text-left text-subhead hover:bg-surface-2 pointer-coarse:h-11",
                     !isDir &&
                       rel === activePath &&
                       "bg-accent-soft text-accent hover:bg-accent-soft",
@@ -504,7 +515,7 @@ export function FilesTab({
       <SegmentedControl
         label="Search files by"
         value={mode}
-        onChange={setMode}
+        onChange={(mode) => setSearch((s) => ({ ...s, mode }))}
         block
         options={[
           { value: "name", label: "Name" },

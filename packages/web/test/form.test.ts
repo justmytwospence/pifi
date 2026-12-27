@@ -6,6 +6,7 @@ import {
   chooseSelectOther,
   fieldAnswered,
   initialFormState,
+  restoreFormState,
   toggleMulti,
   validateForm,
   visibleFields,
@@ -86,6 +87,15 @@ describe("FormRenderer logic", () => {
     st = { ...st, q1: { ...st.q1!, otherText: "Kiwi" } };
     expect(validateForm(fields, st)).toEqual({});
     expect(buildValues(fields, st).q1).toEqual({ other: "Kiwi" });
+  });
+
+  it("rejects an Other that repeats a chosen option, and restores only offered choices", () => {
+    let st = initialFormState(fields);
+    st = { ...st, q2: { ...toggleMulti(st.q2!, "A", 2), otherChosen: true, otherText: " A " } };
+    expect(validateForm(fields, st).q2).toBe("That answer is already chosen");
+    const saved = { ...st, q2: { ...st.q2!, selected: ["A", "gone"] } };
+    expect(restoreFormState(fields, saved).q2!.selected).toEqual(["A"]);
+    expect(restoreFormState(fields, undefined)).toEqual(initialFormState(fields));
   });
 
   it("shows dependent fields via showIf and omits hidden ones", () => {

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { navLayout } from "../src/app/navigation";
 import { nextStack, type StackState, tabHref } from "../src/app/stack/model";
 
-const nav = navLayout(undefined, undefined);
+const nav = navLayout();
 let n = 0;
 const loc = (pathname: string, search = ""): Location => ({
   pathname,
@@ -40,11 +40,11 @@ describe("nextStack", () => {
   });
   it("switching tabs keeps each stack", () => {
     const a = go(go(null, "/code"), "/code/ses_1");
-    const b = go(a, "/attention");
+    const b = go(a, "/projects");
     expect(b.transition.kind).toBe("tab");
-    expect(b.tabs.map((t) => t.tab)).toEqual(["attention", "code"]);
+    expect(b.tabs.map((t) => t.tab)).toEqual(["projects", "code"]);
     expect(tabHref(b, "code", "/code")).toBe("/code/ses_1");
-    expect(tabHref(b, "attention", "/attention")).toBe("/attention");
+    expect(tabHref(b, "projects", "/projects")).toBe("/projects");
     const c = go(b, "/code/ses_1");
     expect(frames(c)).toEqual(["code", "session:ses_1"]);
     expect(c.tabs[0]!.frames[0]).toBe(a.tabs[0]!.frames[0]);

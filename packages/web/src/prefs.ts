@@ -9,7 +9,7 @@ import type { KeymapOverrides } from "./features/keymap/keymap";
  */
 
 export const PANE_LIMITS = {
-  navigator: { min: 220, max: 360, default: 264 },
+  navigator: { min: 220, max: 360, default: 320 },
   inspector: { min: 320, max: 600, default: 380 },
   boardColumn: { min: 288, max: 360, default: 320 },
   /** A document beside the conversation (the workspace's secondary region). */
@@ -26,14 +26,11 @@ export type TextAlign = "justify" | "start";
 export interface Prefs {
   /** Selected project for Board/Code filters; null means all projects. */
   selectedProjectId: string | null;
-  /** Last opened session (Code view reopens it). */
+  /** Last opened session. Visiting Sessions itself does not mark it read. */
   lastSessionId: string | null;
   /** Project of the last session created with New session (prefills the next one). */
   lastNewSessionProjectId: string | null;
   paneSizes: Record<PaneName, number>;
-  inspectorCollapsed: boolean;
-  /** Rail labels expanded (desktop/compact). */
-  railExpanded: boolean;
   /** Desktop composer: Enter sends, Shift+Enter inserts a newline. */
   sendWithEnter: boolean;
   /** Spacing and reading-text size; null follows the device (resolveDensity). */
@@ -119,8 +116,6 @@ export const usePrefs = create<PrefsStore>()(
         boardColumn: PANE_LIMITS.boardColumn.default,
         document: PANE_LIMITS.document.default,
       },
-      inspectorCollapsed: false,
-      railExpanded: false,
       sendWithEnter: defaultSendWithEnter(),
       density: null,
       densityFit: true,

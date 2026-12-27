@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { currentDeviceId, useAuth } from "../../app/auth";
 import { useDensity } from "../../app/density";
-import { NavigationEditor } from "../../app/NavigationEditor";
 import { themeFor } from "../../app/themeRegistry";
 import { useBreakpoint, useCoarsePointer } from "../../app/useBreakpoint";
 import { Button } from "../../components/ui/Button";
@@ -43,13 +42,6 @@ export function DeviceSection() {
       title="This device"
       description="These preferences are stored in this browser only; your other devices keep their own."
     >
-      <Card
-        title="Navigation"
-        description="Which pages the phone's bottom bar shows, and the order of all of them."
-        testId="navigation-settings"
-      >
-        <NavigationEditor />
-      </Card>
       <Card title="Display">
         <div className="flex flex-col gap-5">
           <RadioCards
@@ -195,7 +187,7 @@ export function DeviceSection() {
       <Card title="Transcript">
         <RadioCards
           legend="Tool activity"
-          value={transcriptDetail}
+          value={transcriptDetail === "summary" ? "normal" : transcriptDetail}
           onChange={(v) => setPref("transcriptDetail", v)}
           options={[
             {
@@ -207,12 +199,7 @@ export function DeviceSection() {
               value: "normal",
               label: "Normal",
               explanation:
-                "A finished turn folds its tool calls into one line. The reply always shows.",
-            },
-            {
-              value: "summary",
-              label: "Summary",
-              explanation: "A running turn folds too: one line that says what Pi is doing.",
+                "Group tool activity into one expandable line. Replies and failures stay visible.",
             },
           ]}
         />

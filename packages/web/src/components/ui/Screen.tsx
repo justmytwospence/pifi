@@ -330,7 +330,7 @@ function PhoneScreen({
               <div className="flex min-w-0 justify-self-start">
                 {back && <BackControl back={back} phone />}
               </div>
-              <div className="min-w-0 max-w-[60vw] text-center">
+              <div className="min-w-0 text-center">
                 {largeTitle ? (
                   <div
                     aria-hidden

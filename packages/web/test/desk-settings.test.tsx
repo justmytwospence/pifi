@@ -11,8 +11,6 @@ vi.mock("../src/features/desk/api", () => ({
 
 const { DeskSection } = await import("../src/features/settings/DeskSection");
 const { DeskSide, DeskHeader } = await import("../src/features/desk");
-const { DeskAnswer } = await import("../src/features/desk/DeskAnswer");
-const { AskPanel } = await import("../src/features/desk/AskCorner");
 
 const state = {
   settings: {
@@ -50,11 +48,6 @@ describe("Desk pages mount without re-rendering forever", () => {
           onDetails={() => {}}
         />
       ),
-    ],
-    ["the corner panel", () => <AskPanel sessionId="desk" pathname="/board" onClose={() => {}} />],
-    [
-      "the palette answer",
-      () => <DeskAnswer ask={{ sessionId: "desk", question: "why?", context: null, since: -1 }} />,
     ],
   ])("%s", async (_name, view) => {
     const el = document.createElement("div");

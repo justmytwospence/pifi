@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { useDocuments } from "../src/features/code/documents";
-import { stepWorkspace, useWorkspaceStore } from "../src/features/code/useWorkspace";
+import {
+  canStepWithin,
+  leaveFocus,
+  showConversation,
+  stepWorkspace,
+  useWorkspaceStore,
+} from "../src/features/code/useWorkspace";
 import {
   BESIDE_MIN,
   besideWidth,
@@ -153,6 +159,45 @@ describe("stepWorkspace", () => {
     expect(useDocuments.getState().sessions[id]!.docs).toHaveLength(2);
     expect(stepWorkspace(id, "forward")).toEqual(doc("file:a"));
     expect(useDocuments.getState().sessions[id]!.active).toBe("file:a");
+  });
+});
+
+describe("leaving what is read", () => {
+  const id = "ses_leave";
+  const store = () => useWorkspaceStore.getState();
+  const show = (f: WorkspaceFocus) => store().dispatch(id, { type: "open", focus: f });
+  const focus = () => store().sessions[id]!.focus;
+
+  it("returns along the way there, and stops at the conversation", () => {
+    show(tab("tools"));
+    show(tab("changes"));
+    show(doc("file:a"));
+    expect(canStepWithin(id)).toBe(true);
+    leaveFocus(id, doc("file:a"));
+    expect(focus()).toEqual(tab("changes"));
+    stepWorkspace(id, "back");
+    expect(focus()).toEqual(tab("tools"));
+    expect(canStepWithin(id)).toBe(false);
+  });
+
+  it("does not bring back a view that was put away before", () => {
+    show(tab("changes"));
+    showConversation(id);
+    expect(canStepWithin(id)).toBe(false);
+    show({ kind: "steps", key: "w1" });
+    expect(canStepWithin(id)).toBe(false);
+    leaveFocus(id, { kind: "steps", key: "w1" });
+    expect(focus()).toEqual({ kind: "primary" });
+    // Back in the history still finds it.
+    expect(stepWorkspace(id, "back")).toEqual(tab("changes"));
+  });
+
+  it("gives the conversation its place without closing the open files", () => {
+    useDocuments.getState().open(id, { kind: "file", path: "a" }, true);
+    show(doc("file:a"));
+    showConversation(id);
+    expect(useDocuments.getState().sessions[id]).toMatchObject({ active: null });
+    expect(useDocuments.getState().sessions[id]!.docs).toHaveLength(1);
   });
 });
 

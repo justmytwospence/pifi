@@ -1,4 +1,4 @@
-import { type FormFactor, PUSH_FEATURE } from "@pifi/protocol";
+import { type Device, type FormFactor, PUSH_FEATURE } from "@pifi/protocol";
 import { writeBadgeRev } from "./badgeRev";
 import { shell } from "./native/native";
 import { type FamilyMember, NOTIFICATION_BADGE, NOTIFICATION_ICON, pruneFamily } from "./swPush";
@@ -7,6 +7,54 @@ import { api, apiGet, apiPost } from "./sync/api";
 /** Web push helpers (Settings > Notifications). */
 
 export type PushPermission = "granted" | "denied" | "default" | "unknown" | "unsupported";
+
+/** What this device would need to be notified, as last checked. */
+export interface PushStatus {
+  permission: PushPermission;
+  /** The coordinator accepted this browser's subscription at the last check. */
+  registered: boolean;
+  /** The name the coordinator knows the subscribed device by. */
+  device: string | null;
+  /** Notifications were turned off here, with the permission still granted. */
+  turnedOff: boolean;
+}
+
+export type NotificationState =
+  | "install"
+  | "enable"
+  | "blocked"
+  | "reconnect"
+  | "on"
+  | "unsupported";
+
+export function notificationState(status: PushStatus, needsInstall: boolean): NotificationState {
+  if (needsInstall) return "install";
+  if (status.permission === "unsupported") return "unsupported";
+  if (status.permission === "denied") return "blocked";
+  if (status.permission !== "granted") return "enable";
+  if (status.registered) return "on";
+  return status.turnedOff ? "enable" : "reconnect";
+}
+
+/** Set by "Disable on this device", so it does not read as a subscription that was lost. */
+const OFF_KEY = "pifi.push.off";
+
+function turnedOff(): boolean {
+  try {
+    return localStorage.getItem(OFF_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function setTurnedOff(off: boolean): void {
+  try {
+    if (off) localStorage.setItem(OFF_KEY, "1");
+    else localStorage.removeItem(OFF_KEY);
+  } catch {
+    // no storage: a disabled device reads as needing a reconnect
+  }
+}
 
 export function pushSupported(): boolean {
   return (
@@ -25,6 +73,11 @@ export function isStandalone(): boolean {
     window.matchMedia?.("(display-mode: standalone)").matches ||
     (navigator as Navigator & { standalone?: boolean }).standalone === true
   );
+}
+
+/** iOS and iPadOS deliver push only to the Home Screen app. */
+export function needsHomeScreen(): boolean {
+  return isIos() && !isStandalone();
 }
 
 export function isIos(): boolean {
@@ -104,26 +157,44 @@ export async function subscribePush(): Promise<PushPermission> {
     formFactor: formFactor(),
     features: pushFeatures(),
   });
+  setTurnedOff(false);
   return "granted";
 }
 
 /** Remove this browser's subscription locally and on the coordinator. */
 export async function unsubscribePush(): Promise<void> {
-  const sub = await currentSubscription();
-  if (!sub) return;
-  await api("/api/push/subscriptions", {
-    method: "DELETE",
-    body: { endpoint: sub.endpoint },
-  }).catch(() => undefined);
-  await sub.unsubscribe();
+  const before = turnedOff();
+  // Set first, and after any check under way: none may register what is being removed.
+  setTurnedOff(true);
+  try {
+    await checking;
+    const sub = await currentSubscription();
+    if (!sub) return;
+    await api("/api/push/subscriptions", {
+      method: "DELETE",
+      body: { endpoint: sub.endpoint },
+    }).catch(() => undefined);
+    await sub.unsubscribe();
+  } catch (e) {
+    setTurnedOff(before);
+    throw e;
+  }
 }
 
-/** Tell the coordinator this device's permission state (shown in Settings). */
-export async function reportPermission(permission: NotificationPermission): Promise<void> {
+/** Drop a subscription the push service no longer knows, so that reconnecting makes a new one. */
+export async function dropDeadSubscription(): Promise<void> {
+  await (await currentSubscription())?.unsubscribe();
+}
+
+/**
+ * Tell the coordinator this device's permission state (shown in Settings). Returns the device as
+ * the coordinator has it, or null without a subscription. The endpoint keys it: never a second one.
+ */
+export async function reportPermission(permission: NotificationPermission): Promise<Device | null> {
   const sub = await currentSubscription();
-  if (!sub) return;
+  if (!sub) return null;
   const json = sub.toJSON();
-  await apiPost("/api/push/subscriptions", {
+  return apiPost<Device>("/api/push/subscriptions", {
     endpoint: json.endpoint,
     keys: { p256dh: json.keys?.p256dh ?? "", auth: json.keys?.auth ?? "" },
     permission,
@@ -132,14 +203,35 @@ export async function reportPermission(permission: NotificationPermission): Prom
   });
 }
 
-/** Re-register this browser's subscription so the coordinator knows its current form factor. */
-export async function refreshPushSubscription(): Promise<void> {
-  if (pushPermission() !== "granted") return;
+let checking: Promise<PushStatus> | null = null;
+
+async function checkSubscription(): Promise<PushStatus> {
+  const status: PushStatus = {
+    permission: pushPermission(),
+    registered: false,
+    device: null,
+    turnedOff: turnedOff(),
+  };
+  if (status.permission !== "granted" || status.turnedOff) return status;
   try {
-    await reportPermission("granted");
+    const device = await reportPermission("granted");
+    if (!device) return status;
+    return { ...status, registered: true, device: device.name ?? null };
   } catch {
-    // best effort
+    // Offline or refused: the next foreground or recovery checks again.
+    return status;
   }
+}
+
+/**
+ * Re-register a granted subscription, so the coordinator knows it and its current form factor, and
+ * say how this device stands. Never asks for permission. Calls made meanwhile share one check.
+ */
+export function refreshPushSubscription(): Promise<PushStatus> {
+  checking ??= checkSubscription().finally(() => {
+    checking = null;
+  });
+  return checking;
 }
 
 /**
@@ -231,6 +323,7 @@ export async function closeResolvedNotifications(): Promise<void> {
   );
 }
 
-export function sendTestNotification(): Promise<unknown> {
+/** `sent` counts what a push service accepted: not what was shown. */
+export function sendTestNotification(): Promise<{ sent: number; removed: number; failed: number }> {
   return apiPost("/api/push/test");
 }

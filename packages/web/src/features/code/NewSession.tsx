@@ -3,6 +3,7 @@ import {
   issueBranchSetHas,
   issueLookup,
   issueUnstarted,
+  type Profile,
   primarySession,
   type Scope,
   type Session,
@@ -24,7 +25,8 @@ import { loadDraft, setDraftNow } from "../../drafts";
 import { cn } from "../../lib/cn";
 import { useFilter, usePrefs } from "../../prefs";
 import { errorMessage, isApiError } from "../../sync/api";
-import { useProjects, useSyncStore } from "../../sync/store";
+import type { EntityState } from "../../sync/reduce";
+import { isActiveProject, useProjects, useSyncStore } from "../../sync/store";
 import { InventoryEmpty, InventoryMore, InventoryStatus } from "../discovery/InventoryStatus";
 import { IssueList } from "../discovery/IssueList";
 import { IssuePreview } from "../discovery/IssuePreview";
@@ -61,12 +63,94 @@ import { rememberInitialPrompt } from "./startingPrompts";
 
 const NEW = "__new";
 
+/** Where the unsent message of the launch sheet is kept until a session takes it. */
+const LAUNCH_DRAFT = "new-session";
+
+/** An explicit location the sheet was opened for. */
+export interface LaunchTarget {
+  hostId?: string | undefined;
+  checkoutId?: string | undefined;
+  workspaceId?: string | undefined;
+}
+
+export type LaunchRecovery = "connect" | "prepare" | "update" | "terminal";
+
+export interface LaunchProblem {
+  message: string;
+  recovery: LaunchRecovery | null;
+}
+
+/**
+ * The first precondition a launch fails, or null. Never picks another host or checkout.
+ * `workspaceId` null is a new worktree (or an issue, whose worktree the server chooses), and
+ * `branch` null skips the branch name.
+ */
+export function launchPrecondition(
+  state: Pick<EntityState, "projects" | "hosts" | "checkouts" | "workspaces">,
+  input: {
+    projectId: string;
+    hostId: string;
+    checkoutId: string | null;
+    workspaceId: string | null;
+    branch: string | null;
+  },
+): LaunchProblem | null {
+  const fail = (message: string, recovery: LaunchRecovery | null = null) => ({ message, recovery });
+  const project = state.projects[input.projectId];
+  if (!project || !isActiveProject(project)) return fail("Choose an active project.");
+  const workspace = input.workspaceId ? state.workspaces[input.workspaceId] : undefined;
+  if (
+    input.workspaceId &&
+    (!workspace ||
+      workspace.archivedAt ||
+      workspace.projectId !== project.id ||
+      workspace.hostId !== input.hostId)
+  ) {
+    return fail("Worktree no longer available. Choose a working directory.");
+  }
+  const host = state.hosts[input.hostId];
+  if (!host || host.revokedAt) {
+    return project.catalog
+      ? fail("Connect or select a host before starting.", "connect")
+      : fail("Attach an existing checkout in Settings › Projects.", "prepare");
+  }
+  if (!hostOnline(host))
+    return fail(`${host.name} is offline. Reconnect it or choose another host.`, "connect");
+  if (!host.piCompatible) {
+    return fail(
+      `Update Pi on ${host.name}; ${host.piVersion ?? "no Pi installation"} is outside the tested range.`,
+      "update",
+    );
+  }
+  if (host.capabilities?.terminal === undefined)
+    return fail(`Update PiFi on ${host.name} to start terminal sessions.`, "update");
+  if (!host.capabilities.terminal)
+    return fail(`Terminal sessions are turned off on ${host.name}.`, "terminal");
+  const checkoutId = workspace ? workspace.checkoutId : input.checkoutId;
+  const checkout = checkoutId ? state.checkouts[checkoutId] : undefined;
+  if (
+    !checkout ||
+    checkout.projectId !== project.id ||
+    checkout.hostId !== host.id ||
+    (!!project.catalog &&
+      !Object.values(state.workspaces).some((w) => w.checkoutId === checkout.id && !w.archivedAt))
+  ) {
+    return fail("Prepare a checkout on this host before starting.", "prepare");
+  }
+  if (!workspace && input.branch !== null) {
+    const problem = branchProblem(input.branch);
+    if (problem) return fail(problem);
+  }
+  return null;
+}
+
 function useNewSessionForm(
   open: boolean,
   initialProjectId: string | null,
   scope: Scope | null,
   /** An explicit run location from the host filter. */
   preferHostId: string | null = null,
+  target: LaunchTarget = {},
 ) {
   const allProjects = useProjects();
   const scopeProjectIds = scope && scope.mode === "all" ? scope.projectIds : null;
@@ -80,6 +164,7 @@ function useNewSessionForm(
   const checkouts = useSyncStore((s) => s.checkouts);
   const profilesMap = useSyncStore((s) => s.profiles);
   const hosts = useSyncStore((s) => s.hosts);
+  const projectsById = useSyncStore((s) => s.projects);
   const selectedProject = usePrefs((s) => s.selectedProjectId);
   const lastProject = usePrefs((s) => s.lastNewSessionProjectId);
   const profiles = useMemo(
@@ -95,25 +180,41 @@ function useNewSessionForm(
   const [branchTouched, setBranchTouched] = useState(false);
   const [base, setBase] = useState("");
   const [profileId, setProfileId] = useState("");
-  const [prompt, setPrompt] = useState("");
+  const [prompt, setPromptState] = useState("");
   const [title, setTitle] = useState("");
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [another, setAnother] = useState(false);
+  const setPrompt = (text: string) => {
+    setPromptState(text);
+    setDraftNow(LAUNCH_DRAFT, text);
+  };
+
+  const targeted = !!(target.hostId || target.checkoutId || target.workspaceId);
+  const targetProjectId = targeted
+    ? (initialProjectId ??
+      workspaces[target.workspaceId ?? ""]?.projectId ??
+      checkouts[target.checkoutId ?? ""]?.projectId ??
+      null)
+    : null;
+  const targetKey = JSON.stringify([target.hostId, target.checkoutId, target.workspaceId]);
+  const listed = projects.length > 0;
 
   // Defaults when the flow opens.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: initialize once per opening
+  // biome-ignore lint/correctness/useExhaustiveDependencies: initialize once per opening or request
   useEffect(() => {
     if (!open) return;
-    setProjectId(
-      newSessionProject({
-        initial: initialProjectId,
-        last: lastProject,
-        selected: selectedProject,
-        ordered: projects,
-        scopeProjectIds,
-      }),
-    );
-  }, [open, initialProjectId]);
+    setPromptState(loadDraft(LAUNCH_DRAFT));
+    const initial = targeted ? targetProjectId : initialProjectId;
+    const next = newSessionProject({
+      initial,
+      last: lastProject,
+      selected: selectedProject,
+      ordered: projects,
+      scopeProjectIds,
+    });
+    // An explicit location never moves to another repository.
+    setProjectId(targeted && next !== initial ? "" : next);
+  }, [open, initialProjectId, targetKey, listed]);
 
   const project = projects.find((p) => p.id === projectId);
   const projectWorkspaces = useMemo(
@@ -146,14 +247,33 @@ function useNewSessionForm(
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-default when the flow opens or the project changes
   useEffect(() => {
     if (!open || !project) return;
-    setHostId(defaults?.hostId ?? "");
-    setWorkspaceId(defaults?.workspaceId ?? NEW);
-    setCheckoutId(defaults?.checkoutId ?? "");
+    if (targeted && project.id === targetProjectId) {
+      const asked = target.workspaceId ? workspaces[target.workspaceId] : undefined;
+      let checkout = target.checkoutId ?? asked?.checkoutId;
+      const host =
+        target.hostId ??
+        asked?.hostId ??
+        (checkout ? checkouts[checkout]?.hostId : undefined) ??
+        defaults?.hostId ??
+        "";
+      const main = projectWorkspaces.find(
+        (w) =>
+          w.hostId === host && w.provenance === "main" && (!checkout || w.checkoutId === checkout),
+      );
+      checkout ??= main?.checkoutId ?? projectCheckouts.find((c) => c.hostId === host)?.id;
+      setHostId(host);
+      setWorkspaceId(target.workspaceId ?? main?.id ?? NEW);
+      setCheckoutId(checkout ?? "");
+    } else {
+      setHostId(defaults?.hostId ?? "");
+      setWorkspaceId(defaults?.workspaceId ?? NEW);
+      setCheckoutId(defaults?.checkoutId ?? "");
+    }
     setProfileId("");
     setBase("");
     setBranch("");
     setBranchTouched(false);
-  }, [open, projectId]);
+  }, [open, projectId, !!project, targetKey]);
 
   const changeHost = (id: string) => {
     if (!project) return;
@@ -172,7 +292,11 @@ function useNewSessionForm(
     [projectCheckouts, hostId],
   );
   const mode: "new" | "existing" = workspaceId === NEW ? "new" : "existing";
-  const workspace = mode === "existing" ? workspaces[workspaceId] : undefined;
+  const found = mode === "existing" ? workspaces[workspaceId] : undefined;
+  const workspace =
+    found && !found.archivedAt && found.projectId === projectId && found.hostId === hostId
+      ? found
+      : undefined;
   const issueOf = useMemo(() => issueLookup(Object.values(issues)), [issues]);
   /** The branch's primary session per workspace (only workspaces that have one). */
   const occupants = useMemo(() => {
@@ -194,7 +318,10 @@ function useNewSessionForm(
   // A new choice of workspace starts from opening its session again.
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset when the workspace changes
   useEffect(() => setAnother(false), [workspaceId]);
-  const checkout = hostCheckouts.find((c) => c.id === checkoutId) ?? hostCheckouts[0];
+  const wantedCheckout = workspace?.checkoutId ?? checkoutId;
+  const checkout = wantedCheckout
+    ? hostCheckouts.find((c) => c.id === wantedCheckout)
+    : hostCheckouts[0];
   const host = hosts[hostId];
   const suggested = useMemo(
     () =>
@@ -208,25 +335,15 @@ function useNewSessionForm(
 
   const needsCheckout =
     !checkout || (!!project?.catalog && !hostWorkspaces.some((w) => w.checkoutId === checkout.id));
-  let placementProblem: string | null = null;
-  if (!project) placementProblem = "Choose an active project.";
-  else if (!host)
-    placementProblem = project.catalog
-      ? "Connect or select a host before starting."
-      : "Attach an existing checkout in Settings › Projects.";
-  else if (!hostOnline(host))
-    placementProblem = `${host.name} is offline. Reconnect it or choose another host.`;
-  else if (!host.piCompatible) {
-    placementProblem = `Update Pi on ${host.name}; ${host.piVersion ?? "no Pi installation"} is outside the tested range.`;
-  } else if (needsCheckout) placementProblem = "Prepare a checkout on this host before starting.";
-
-  const problem =
-    placementProblem ??
-    (mode === "existing" && !workspace
-      ? "Choose a workspace."
-      : mode === "new"
-        ? branchProblem(effectiveBranch)
-        : null);
+  const state = { projects: projectsById, hosts, checkouts, workspaces };
+  const location = { projectId, hostId, checkoutId: checkout?.id ?? null };
+  // Issue launches: the server chooses the worktree, so only the location is checked.
+  const placement = launchPrecondition(state, { ...location, workspaceId: null, branch: null });
+  const direct = launchPrecondition(state, {
+    ...location,
+    workspaceId: mode === "existing" ? workspaceId : null,
+    branch: mode === "new" ? effectiveBranch : null,
+  });
 
   let summary: { text: string; path: string } | null = null;
   if (workspace) {
@@ -249,7 +366,7 @@ function useNewSessionForm(
     projectId,
     setProjectId,
     hostId,
-    hostIds,
+    hostIds: hostId && project && !hostIds.includes(hostId) ? [...hostIds, hostId] : hostIds,
     changeHost,
     workspaceId,
     setWorkspaceId,
@@ -282,8 +399,8 @@ function useNewSessionForm(
     suggested,
     effectiveBranch,
     needsCheckout,
-    placementProblem,
-    problem,
+    placement,
+    direct,
     summary,
     reset: () => {
       setPrompt("");
@@ -296,9 +413,17 @@ function useNewSessionForm(
   };
 }
 
+/** The model a profile resolves to; anything it leaves unset is the host's Pi setting. */
+function modelSummary(profile: Profile | null): string {
+  const model = profile?.model
+    ? [profile.provider, profile.model].filter(Boolean).join("/")
+    : "Pi's default model";
+  return `Model: ${model}${profile?.thinking ? `, ${profile.thinking} thinking` : ""}`;
+}
+
 /**
- * New session: prompt first, then project, workspace, host and profile as
- * compact choices. A dialog on desktop, one full-height sheet on mobile.
+ * New session: where (project, host, working directory), what (message or issue), start.
+ * Everything else is under Options. A dialog on desktop, one full-height sheet on mobile.
  * Creating posts `/api/sessions` and opens the session at once; the session view
  * shows its starting progress until Pi is ready.
  */
@@ -311,6 +436,9 @@ export function NewSessionFlow({
   onCreated,
   mobile,
   projectId = null,
+  hostId,
+  checkoutId,
+  workspaceId,
   initialMode,
   initialIssue,
   browseRepository,
@@ -323,6 +451,10 @@ export function NewSessionFlow({
   onCreated: (sessionId: string) => void;
   mobile: boolean;
   projectId?: string | null;
+  /** An explicit location: the sheet starts there and never moves to another one by itself. */
+  hostId?: string | undefined;
+  checkoutId?: string | undefined;
+  workspaceId?: string | undefined;
   initialMode?: "prompt" | "issue";
   initialIssue?: IssueLocator;
   browseRepository?: boolean;
@@ -341,7 +473,14 @@ export function NewSessionFlow({
   const hostsById = useSyncStore((st) => st.hosts);
   const [storedWhere] = useSelectedWhere();
   const where = effectiveWhere(storedWhere, hostsById);
-  const f = useNewSessionForm(open, projectId, scope, where?.kind === "host" ? where.id : null);
+  const f = useNewSessionForm(open, projectId, scope, where?.kind === "host" ? where.id : null, {
+    hostId,
+    checkoutId,
+    workspaceId,
+  });
+  const targeted = !!(hostId || checkoutId || workspaceId);
+  /** A request that may or may not have reached the server. */
+  const uncertain = useRef<{ checkoutId: string; branch: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [preparingCheckout, setPreparingCheckout] = useState(false);
   const inFlight = useRef(false);
@@ -398,7 +537,7 @@ export function NewSessionFlow({
     if (!open) return;
     promptProject.current = null;
     issueOrigin.current = null;
-    setLaunchMode(initialMode ?? storedMode);
+    setLaunchMode(initialMode ?? (targeted ? "prompt" : storedMode));
     setIssueId(initialIssue ? issueLocatorKey(initialIssue) : null);
     setTrackedPreview(initialIssue?.kind === "tracked");
     setRepositoryId(
@@ -423,7 +562,17 @@ export function NewSessionFlow({
     setOverrideDestination(
       !!projectId && !!context.fixedProjectId && projectId !== context.fixedProjectId,
     );
-  }, [open, initialMode, initialIssue, browseRepository, projectId, selectedScope]);
+  }, [
+    open,
+    initialMode,
+    initialIssue,
+    browseRepository,
+    projectId,
+    hostId,
+    checkoutId,
+    workspaceId,
+    selectedScope,
+  ]);
 
   useEffect(() => {
     if (!open) {
@@ -467,6 +616,16 @@ export function NewSessionFlow({
       f.setProjectId(selectedIssue.projectId);
     }
   }, [open, launchMode, selectedIssue, f.projectId, f.setProjectId]);
+
+  // The worktree of an unanswered request appeared: select it, so it is opened, not made twice.
+  const arrived = f.hostWorkspaces.find(
+    (w) => w.checkoutId === uncertain.current?.checkoutId && w.branch === uncertain.current?.branch,
+  );
+  useEffect(() => {
+    if (!arrived || !uncertain.current) return;
+    uncertain.current = null;
+    f.setWorkspaceId(arrived.id);
+  }, [arrived, f.setWorkspaceId]);
 
   const reuse = !!f.occupant && !f.another;
   const issueSet = useMemo(
@@ -545,13 +704,28 @@ export function NewSessionFlow({
       }
       return;
     }
-    if (f.problem) return;
     if (reuse && f.occupant) {
       // The prompt waits in the existing session's composer instead of starting a new one.
-      if (f.prompt.trim() && !loadDraft(f.occupant.id).trim()) setDraftNow(f.occupant.id, f.prompt);
       const id = f.occupant.id;
-      f.reset();
+      const taken = !!loadDraft(id).trim();
+      if (f.prompt.trim() && !taken) setDraftNow(id, f.prompt);
+      // With a draft already there, keep this one for the next launch.
+      if (!taken) f.reset();
       onCreated(id);
+      return;
+    }
+    const newBranch = f.effectiveBranch.trim();
+    const targetCheckout = f.checkout?.id ?? "";
+    // Checked again against what is synced right now.
+    const failed = launchPrecondition(useSyncStore.getState(), {
+      projectId: f.projectId,
+      hostId: f.hostId,
+      checkoutId: f.checkout?.id ?? null,
+      workspaceId: f.mode === "existing" ? f.workspaceId : null,
+      branch: f.mode === "new" ? f.effectiveBranch : null,
+    });
+    if (failed) {
+      setError(new Error(failed.message));
       return;
     }
     inFlight.current = true;
@@ -564,8 +738,8 @@ export function NewSessionFlow({
           f.mode === "existing"
             ? { existingId: f.workspaceId }
             : {
-                checkoutId: f.checkout?.id ?? "",
-                newBranch: f.effectiveBranch.trim(),
+                checkoutId: targetCheckout,
+                newBranch,
                 base: f.base.trim() || null,
               },
         profileId: f.profileId || null,
@@ -575,10 +749,17 @@ export function NewSessionFlow({
       useSyncStore.getState().upsertSessionIfMissing(s);
       rememberInitialPrompt(s.id, f.prompt);
       usePrefs.getState().set("lastNewSessionProjectId", f.projectId);
+      uncertain.current = null;
       f.reset();
       onCreated(s.id);
     } catch (e) {
       setError(e);
+      if (f.mode === "new" && (!isApiError(e) || e.status === 0 || e.status >= 500)) {
+        // Keep the submitted branch: a retry must not suggest a second one.
+        uncertain.current = { checkoutId: targetCheckout, branch: newBranch };
+        f.setBranch(newBranch);
+        f.setBranchTouched(true);
+      }
     } finally {
       inFlight.current = false;
       setSubmitting(false);
@@ -620,27 +801,8 @@ export function NewSessionFlow({
         }}
         onKeyDown={onKeyDown}
       >
-        <label
-          htmlFor={`${id}-prompt`}
-          className={pane ? "text-xl font-semibold tracking-tight" : "text-base font-medium"}
-        >
-          What should Pi do? <span className="text-sm font-normal text-muted">(optional)</span>
-        </label>
-        <TextArea
-          id={`${id}-prompt`}
-          autoFocus={!quiet}
-          minRows={mobile ? 6 : 5}
-          maxHeight="40vh"
-          value={f.prompt}
-          onChange={(e) => f.setPrompt(e.target.value)}
-          placeholder="Describe the task. Leave empty to start Pi without a prompt."
-        />
         {/* biome-ignore lint/a11y/useSemanticElements: a fieldset would restyle the chip row */}
-        <div
-          role="group"
-          aria-label="Session options"
-          className="flex min-w-0 flex-wrap items-center gap-2"
-        >
+        <div role="group" aria-label="Where" className="flex min-w-0 flex-wrap items-center gap-2">
           {context.fixedProjectId && !overrideDestination ? (
             <>
               <span className="text-sm">
@@ -666,30 +828,6 @@ export function NewSessionFlow({
               disabled={preparingCheckout}
             />
           )}
-          <label htmlFor={`${id}-ws`} className="sr-only">
-            Workspace
-          </label>
-          <select
-            id={`${id}-ws`}
-            className={CHIP_SELECT}
-            value={f.workspaceId}
-            onChange={(e) => f.setWorkspaceId(e.target.value)}
-          >
-            {f.hostWorkspaces.map((w) => (
-              <option key={w.id} value={w.id}>
-                {workspaceLabel(w)}
-                {w.provenance === "main" ? " (main checkout)" : ""}
-                {f.occupants.has(w.id) ? " · has a session" : ""}
-                {(() => {
-                  const i = f.issueOf(w);
-                  return i ? ` · #${i.number}` : "";
-                })()}
-              </option>
-            ))}
-            <option value={NEW} disabled={f.hostCheckouts.length === 0}>
-              New worktree…
-            </option>
-          </select>
           {(f.hostIds.length > 1 || (!!f.project?.catalog && f.hostIds.length > 0)) && (
             <>
               <label htmlFor={`${id}-host`} className="sr-only">
@@ -711,32 +849,63 @@ export function NewSessionFlow({
               </select>
             </>
           )}
-          {f.profiles.length > 0 && (
-            <>
-              <label htmlFor={`${id}-profile`} className="sr-only">
-                Pi profile
-              </label>
-              <select
-                id={`${id}-profile`}
-                className={CHIP_SELECT}
-                disabled={reuse}
-                value={f.profileId}
-                onChange={(e) => f.setProfileId(e.target.value)}
-              >
-                <option value="">
-                  {defaultProfile ? `${defaultProfile.name} (project default)` : "Pi defaults"}
-                </option>
-                {f.profiles
-                  .filter((p) => p.id !== f.project?.defaultProfileId)
-                  .map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-              </select>
-            </>
-          )}
+          <label htmlFor={`${id}-ws`} className="sr-only">
+            Workspace
+          </label>
+          <select
+            id={`${id}-ws`}
+            className={CHIP_SELECT}
+            value={f.workspaceId}
+            onChange={(e) => f.setWorkspaceId(e.target.value)}
+          >
+            {f.workspaceId !== NEW && !f.workspace && (
+              <option value={f.workspaceId} disabled>
+                Worktree no longer available
+              </option>
+            )}
+            {f.hostWorkspaces.map((w) => (
+              <option key={w.id} value={w.id}>
+                {workspaceLabel(w)}
+                {w.provenance === "main" ? " (main checkout)" : ""}
+                {f.occupants.has(w.id) ? " · has a session" : ""}
+                {(() => {
+                  const i = f.issueOf(w);
+                  return i ? ` · #${i.number}` : "";
+                })()}
+              </option>
+            ))}
+            <option value={NEW} disabled={f.hostCheckouts.length === 0}>
+              New worktree…
+            </option>
+          </select>
         </div>
+        {f.summary && (
+          <p
+            data-testid="new-session-summary"
+            className="flex min-w-0 items-center gap-1.5 text-xs text-muted"
+            title={f.summary.path}
+          >
+            <GitBranch aria-hidden className="size-3.5 shrink-0" />
+            <span className="min-w-0 truncate">
+              {f.summary.text} · <span className="font-mono">{f.summary.path}</span>
+            </span>
+          </p>
+        )}
+        <label
+          htmlFor={`${id}-prompt`}
+          className={pane ? "text-xl font-semibold tracking-tight" : "text-base font-medium"}
+        >
+          What should Pi do? <span className="text-sm font-normal text-muted">(optional)</span>
+        </label>
+        <TextArea
+          id={`${id}-prompt`}
+          autoFocus={!quiet}
+          minRows={mobile ? 6 : 5}
+          maxHeight="40vh"
+          value={f.prompt}
+          onChange={(e) => f.setPrompt(e.target.value)}
+          placeholder="Describe the task. Leave empty to start Pi without a prompt."
+        />
         {f.occupant && (
           <div className="flex min-w-0 flex-col gap-1 text-sm">
             <p className="text-muted">
@@ -822,10 +991,36 @@ export function NewSessionFlow({
             ) : (
               <ChevronRight aria-hidden className="size-4" />
             )}
-            Advanced
+            Options
           </button>
           {f.advancedOpen && (
             <div id={`${id}-adv`} className="mt-2 flex min-w-0 flex-col gap-3">
+              {f.profiles.length > 0 && (
+                <Field label="Pi profile" id={`${id}-profile`}>
+                  <Select
+                    id={`${id}-profile`}
+                    disabled={reuse}
+                    value={f.profileId}
+                    onChange={(e) => f.setProfileId(e.target.value)}
+                  >
+                    <option value="">
+                      {defaultProfile ? `${defaultProfile.name} (project default)` : "Pi defaults"}
+                    </option>
+                    {f.profiles
+                      .filter((p) => p.id !== f.project?.defaultProfileId)
+                      .map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                  </Select>
+                </Field>
+              )}
+              <p data-testid="new-session-model" className="text-xs text-muted">
+                {modelSummary(
+                  f.profiles.find((p) => p.id === f.profileId) ?? defaultProfile ?? null,
+                )}
+              </p>
               <Field label="Session title" optional id={`${id}-title`}>
                 <TextInput
                   id={`${id}-title`}
@@ -871,18 +1066,6 @@ export function NewSessionFlow({
               : "Pin it from its menu to keep it."}
           </p>
         )}
-        {f.summary && (
-          <p
-            data-testid="new-session-summary"
-            className="flex min-w-0 items-center gap-1.5 text-xs text-muted"
-            title={f.summary.path}
-          >
-            <GitBranch aria-hidden className="size-3.5 shrink-0" />
-            <span className="min-w-0 truncate">
-              {f.summary.text} · <span className="font-mono">{f.summary.path}</span>
-            </span>
-          </p>
-        )}
         {errorBox}
       </form>
     );
@@ -897,8 +1080,29 @@ export function NewSessionFlow({
           ? "Refreshing repository issues…"
           : !f.project || f.projectId !== selectedIssue.projectId
             ? "Choose a project."
-            : f.placementProblem;
-  const problem = launchMode === "issue" ? issueProblem : f.problem;
+            : (f.placement?.message ?? null);
+  const directProblem = reuse ? null : f.direct;
+  const problem = launchMode === "issue" ? issueProblem : (directProblem?.message ?? null);
+  const failing =
+    launchMode === "issue"
+      ? selectedIssue && !selectedIssue.sessionId && issueProblem === f.placement?.message
+        ? f.placement
+        : null
+      : directProblem;
+  // One way out per failed precondition. A catalog checkout is prepared right in the sheet.
+  const recovery =
+    failing?.recovery === "connect"
+      ? { to: "/settings/hosts", label: "Connect host" }
+      : failing?.recovery === "update"
+        ? { to: "/settings/hosts", label: "Update PiFi host" }
+        : failing?.recovery === "terminal"
+          ? { to: "/settings/hosts", label: "Enable terminal sessions" }
+          : failing?.recovery === "prepare" && f.project?.catalog?.state !== "listed"
+            ? {
+                to: `/settings/projects/${encodeURIComponent(f.projectId)}`,
+                label: "Prepare checkout",
+              }
+            : null;
   const repoMode = inventory.kind === "repository";
   const searchLabel = repoMode ? "Search repository issues" : "Search tracked issues";
   const entryProject = projectsById[explicitProjectId ?? projectId ?? ""];
@@ -1171,7 +1375,17 @@ export function NewSessionFlow({
           className="mr-auto flex min-w-0 flex-1 basis-full items-start gap-1 text-xs text-muted sm:basis-auto"
         >
           <TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0 text-warning" />
-          {problem}
+          <span>
+            {problem}
+            {recovery && (
+              <>
+                {" "}
+                <TextLink to={recovery.to} target="_blank" rel="noreferrer">
+                  {recovery.label}
+                </TextLink>
+              </>
+            )}
+          </span>
         </p>
       ) : !mobile && launchMode === "prompt" ? (
         <span className="mr-auto text-xs text-subtle">

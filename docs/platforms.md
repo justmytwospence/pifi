@@ -2,13 +2,15 @@
 
 PiFi runs on one web core. Desktop web, mobile web, the installed web app (PWA) and the iOS app are the same code and the same data; they differ in layout, in what the input device can do, and in what the host around the page offers. This page is the contract for telling those apart. [Native bridge](native-bridge.md) is the wire contract between the web app and a native app.
 
+The primary phone target is the installed web app (PWA) with Web Push. The iOS app stays compatible with the same web core; it is not a second implementation, and it gets no push.
+
 ## Surfaces
 
 | Surface | What it is | `data-platform` | `data-shell` | Layout |
 |---|---|---|---|---|
-| Desktop web | A browser on a computer | `web` | `browser` | Rail and panes at 768 px and wider |
+| Desktop web | A browser on a computer | `web` | `browser` | A narrow Sessions / Projects / More rail and panes at 768 px and wider |
 | Mobile web | A browser tab on a phone | `web` | `browser` | The phone layout, under 768 px |
-| PWA | The web app installed to the Home Screen | `web` | `pwa` | The same as the browser at that width; push notifications, and on iOS the edge swipe back |
+| PWA | The web app installed to the Home Screen; the primary phone surface | `web` | `pwa` | The same as the browser at that width; push notifications, and on iOS the edge swipe back |
 | iOS app | A native SwiftUI app (`ios/`) that hosts the web app | `ios` | `native` | The app's own tab bar, navigation and lists; web pages under its bars |
 | Android app | Designed for, not built | `android` | `native` | The bridge and `Screen` contracts are platform-neutral ([adding Android](#adding-android)) |
 
@@ -38,7 +40,7 @@ What each surface gets:
 
 | | Browser | PWA | iOS app |
 |---|---|---|---|
-| Navigation | Tab bar and stack in the page | The same; on iOS a swipe from the left edge goes back | The app's tab bar and navigation stacks; swiping back is the system's |
+| Navigation | Sessions / Projects / More tab bar and stack in the page | The same; on iOS a swipe from the left edge goes back | The app's tab bar and navigation stacks; swiping back is the system's |
 | Page bars | Drawn by `Screen` | Drawn by `Screen` | Drawn by the app from what `Screen` declares |
 | Haptics | `navigator.vibrate`; on iOS Safari a hidden switch control | The same | The system's feedback engine |
 | Share | `navigator.share`, else the clipboard | The same | The system share sheet |
@@ -48,7 +50,7 @@ What each surface gets:
 
 ## The workspace across surfaces
 
-Every surface presents the same workspace ([the contract](spec.md#the-workspace-contract)): one canvas set apart from the rail by a hairline on wide layouts, a conversation whose reading column follows its own width (a container query on `.pifi-conversation`, never the window's), and one secondary region for what you inspect. Wide places it beside the conversation when both fit; compact and phone show one at a time; the iOS app keeps its native stacks and shows the same pages under its bars. The layout decision is `projectWorkspace` (`features/code/workspace.ts`), a pure function of measured width, breakpoint, short viewport and maximize, so geometry never changes a stored preference.
+Every surface presents the same workspace ([the contract](spec.md#the-workspace-contract)): one canvas set apart from the rail by a hairline on wide layouts, a conversation whose reading column follows its own width (a container query on `.pifi-conversation`, never the window's), and one secondary region for what you inspect, opened on intent from Changes or Tools. Wide places it beside the conversation when both fit; compact and phone show one at a time; the iOS app keeps its native stacks and shows the same pages under its bars. The layout decision is `projectWorkspace` (`features/code/workspace.ts`), a pure function of measured width, breakpoint, short viewport and maximize, so geometry never changes a stored preference.
 
 ## Shared primitives
 
@@ -62,20 +64,22 @@ Components in `packages/web/src/components/ui` adapt to the width themselves, so
 | `Screen` | A page header (back, title, description, actions, primary action) over the page | A nav bar over a scroller, a large title on a tab's root, the primary action beside the tab bar |
 | `List` | Today's bordered rows | Inset-grouped cards (`inset`) or a full-width list with hairlines (`plain`) |
 
-A phone's session and attention rows are cards, as on the wide list: the surface colour on the page's, rounded, 2 px apart, under pill headings for status groups (`SwipeRow` with `tile`). The composer is the same two-row card at every width: the text on top, then attach, commands, dictate and Send, then the model and context row.
+Lists are quiet and flat at every width: rows parted by rules and whitespace, not tiles inside cards, one selected tint, and text with an icon for urgency. The Sessions list groups its rows under Needs you, Working and Recent. The composer at rest is an attach button, the text field and Send; while Pi works it adds the Steer or Queue choice and Stop.
+
+The bottom bar has exactly Sessions, Projects and More, and shows only at those roots. The wide rail has the same three, labeled. More groups Activity & review, Automation and Manage. There is no per-device navigation order.
 
 `Screen` is the one declaration of a page's title, subtitle, back, actions, primary action, search, subheader and bottom bar. In the iOS app it draws no bars and instead tells the app what it declares ([screens](#web-screens-and-their-bars)). Overlays in the app are the same as on a phone; they report when one is open so the app keeps its own bars inert.
 
 ## Parity
 
-A capability exists on every surface that can physically support it. Surfaces differ in layout and affordance, not in what you can do: a feature that ships on one surface ships on the others in the same change, or its page says why a surface cannot have it. The native lists (Sessions, Attention, More) show the same data and offer the same actions as their web pages; they are projections of the web app's own stores through the bridge and hold no state of their own. Where a surface has a better native idiom (swipe actions, the share sheet), the idiom is a second route to the same action, not a different action.
+A capability exists on every surface that can physically support it. Surfaces differ in layout and affordance, not in what you can do: a feature that ships on one surface ships on the others in the same change, or its page says why a surface cannot have it. The native lists (Sessions, More) show the same data and offer the same actions as their web pages; they are projections of the web app's own stores through the bridge and hold no state of their own. Where a surface has a better native idiom (swipe actions, the share sheet), the idiom is a second route to the same action, not a different action.
 
 ## The native layer
 
 The iOS app is a native SwiftUI shell on the web core, not a copy of it. It follows the model of the sibling swipe-sort app: the app draws what is worth drawing natively and everything else is the site's own page in a web view on the real origin.
 
-- **Native.** The tab bar (one tab per destination in the device's bar order, plus More), navigation stacks, the Sessions list with its search, filters, grouping and swipe actions, the Attention list, the More list, and the welcome and pairing screens.
-- **Web.** Every other screen is a PiFi page in a web view: a session's conversation, Tasks, Board, Ask, Queue, Automations, Time, Settings, New session. The app resizes the web view above the keyboard and does not reimplement the composer, the request dock or the transcript, which have attachments, slash commands, queueing and plugin actions that a second implementation would lose.
+- **Native.** The tab bar (Sessions, Projects and More, as the web app's layout declares them), navigation stacks, the Sessions list with its search, filters and swipe actions, the More list, and the welcome and pairing screens. The app also has an Attention list, which it draws only for a server whose tab bar includes Attention.
+- **Web.** Every other screen is a PiFi page in a web view: a session's conversation, Projects, Activity, Tasks, Board, Queue, Automations, Time, Settings, New session. The app resizes the web view above the keyboard and does not reimplement the composer, the request dock or the transcript, which have attachments, slash commands, queueing and plugin actions that a second implementation would lose.
 
 ### The bridge page
 
@@ -99,7 +103,7 @@ The native screens draw the web's components, not system defaults: card rows, th
 
 ### Pushing a web screen
 
-The app keeps one web view warm on `/native/blank`, with the web app booted and every page's code preloaded. A pushed screen takes it and moves it to its path with `window.pifiGo(path)`, which the page adopts as its own screen without asking to push it, and a new one starts warming. The page reports its screen about 50 ms after the push. When none is ready (just after launch, or after iOS killed it), the screen loads cold.
+The app keeps one web view warm on `/native/blank`, with the web app booted and the Sessions and Projects code preloaded. A pushed screen takes it and moves it to its path with `window.pifiGo(path)`, which the page adopts as its own screen without asking to push it, and a new one starts warming. The page reports its screen about 50 ms after the push. When none is ready (just after launch, or after iOS killed it), the screen loads cold.
 
 ### Pairing and sign-in
 
@@ -113,7 +117,7 @@ Signed out of its server, the app shows a welcome screen: Sign in, which opens t
 
 ### What is not there
 
-- Push notifications. The app shows nothing when closed; notifications reach the PWA and browsers ([notifications.md](notifications.md)).
+- Push notifications. The app shows nothing when closed, and installing it from TestFlight does not bring alerts; notifications reach the installed web app and browsers ([notifications.md](notifications.md)).
 - Passkeys in the app. They need an `apple-app-site-association` route on the coordinator.
 - Universal links. A link opened on the phone opens in the browser, not the app.
 - The App Store. PiFi Dev reaches TestFlight from `dev` ([native builds](#native-builds)); the Release app has no upload yet.
@@ -163,6 +167,6 @@ Against the real web core: start the demo with `node site/capture/demo-stack.ts`
 The contracts are written to be platform-neutral, so an Android app is a Compose app over the same web core:
 
 - It loads the same `/native/bridge` page in a hidden `WebView` and calls `window.pifiBridge.call` with `evaluateJavascript`, and appends `PiFiApp/<version> (android)` to the user agent. The page then reports `data-platform="android"` and `data-shell="native"` with no web change.
-- It draws a tab bar, stacks, Sessions, Attention and More natively from the bridge's view models, and every other screen as a web view under bars drawn from `Chrome`, as the iOS app does.
+- It draws a tab bar, stacks, Sessions and More natively from the bridge's view models, and every other screen as a web view under bars drawn from `Chrome`, as the iOS app does.
 - The one web change is a second transport in `native.ts`: its handler looks only for `window.webkit.messageHandlers.pifi`, so an Android host needs an equivalent (a JavaScript interface) behind `postNative` with the same messages and replies.
 - Its bars and lists follow Android's conventions, not iOS's. Only the app does: phone web in an Android browser keeps the one PiFi look, with no Material skin.

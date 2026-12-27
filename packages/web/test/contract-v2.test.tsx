@@ -164,10 +164,7 @@ describe("tool.views.v1 in the transcript", () => {
     ] as Pick<Interaction, "sessionId" | "kind" | "toolCallId">[];
     const asked = questionToolCalls(interactions, "s");
     expect([...asked]).toEqual(["c3"]);
-    expect(transcriptEntries(entries, [], () => false, asked).map((e) => e.key)).toEqual([
-      "shown",
-      "approved",
-    ]);
+    expect(transcriptEntries(entries, asked).map((e) => e.key)).toEqual(["shown", "approved"]);
   });
 });
 

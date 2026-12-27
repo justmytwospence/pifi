@@ -17,13 +17,8 @@ import {
   GROUP_LABEL,
   type Inbox,
 } from "../features/attention/logic";
-import {
-  isBusy,
-  NAV_GROUPINGS,
-  NAV_SORTS,
-  type NavRow,
-  type StatusBucket,
-} from "../features/code/model";
+import { isBusy, type NavRow, type StatusBucket } from "../features/code/model";
+import { homeHref } from "../features/code/sessionHome";
 import {
   BUCKET_STATUS,
   describeSessionRow,
@@ -252,7 +247,7 @@ export function toSessionList(model: ListModel, now: Date): WireSessionList {
     });
     return {
       id: s.id,
-      path: `/code/${encodeURIComponent(s.id)}`,
+      path: homeHref(r),
       title: v.title,
       meta: v.meta,
       projectName: r.project,
@@ -299,10 +294,11 @@ export function toSessionList(model: ListModel, now: Date): WireSessionList {
     filters: model.filterOptions.map((f) => ({ value: f.value, label: f.label, count: f.count })),
     query: model.prefs.query,
     groupBy: model.groupBy,
-    groupings: NAV_GROUPINGS.map((g) => ({ value: g.value, label: g.label })),
-    sort: model.prefs.sort,
-    sorts: NAV_SORTS.map((g) => ({ value: g.value, label: g.label })),
-    needsInputFirst: model.prefs.needsInputFirst,
+    // Older shells still show the picker. Never advertise a choice the home ignores.
+    groupings: [{ value: model.groupBy, label: model.groupBy === "none" ? "Archive" : "Status" }],
+    sort: "activity",
+    sorts: [{ value: "activity", label: "Activity" }],
+    needsInputFirst: true,
     showSubagents: model.prefs.showSubagents,
     sections,
     emptyTitle: empty

@@ -1,49 +1,43 @@
-import type { Scope, Session } from "@pifi/protocol";
+import type { Session } from "@pifi/protocol";
 import {
+  Activity,
   Archive,
   BellOff,
   BookOpen,
   ChevronDown,
-  ChevronRight,
+  CircleAlert,
   Ellipsis,
   FolderGit2,
+  Laptop,
   MessageCircleQuestion,
   Pencil,
   Plus,
   Search,
   Server,
-  SlidersHorizontal,
   Square,
   SquareArrowOutUpRight,
-  SquareTerminal,
-  X,
 } from "lucide-react";
 import { type CSSProperties, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { ListDensityContext, useFitDensity } from "../../app/fitDensity";
+import { useActivityCount } from "../../app/NavBadge";
 import { BACK_STATE } from "../../app/useBackTo";
 import { useBreakpoint, useShortViewport } from "../../app/useBreakpoint";
 import { ActionSheet } from "../../components/ui/ActionSheet";
 import { Button } from "../../components/ui/Button";
-import { ChipTabs } from "../../components/ui/ChipTabs";
 import { IconButton } from "../../components/ui/IconButton";
 import { Menu, type MenuHeading, type MenuItem } from "../../components/ui/Menu";
-import { Dialog, Sheet } from "../../components/ui/Overlay";
 import { PageHeader, TITLE } from "../../components/ui/PageHeader";
 import { ProjectAvatar } from "../../components/ui/ProjectAvatar";
 import { Reveal } from "../../components/ui/Reveal";
 import { Screen, ScreenTop } from "../../components/ui/Screen";
-import { StatusChip } from "../../components/ui/StatusChip";
 import { StatusGlyph } from "../../components/ui/StatusGlyph";
-import { StatusPill } from "../../components/ui/StatusPill";
 import { type SwipeAction, SwipeRow } from "../../components/ui/SwipeRow";
 import { EmptyState, ErrorState, ListLoading } from "../../components/ui/states";
 import { TextInput } from "../../components/ui/TextArea";
 import { cn } from "../../lib/cn";
-import { useFlipList } from "../../lib/useFlipList";
 import { LONG_PRESS_CLASS, useLongPress } from "../../lib/useLongPress";
-import { useFilter } from "../../prefs";
-import { isActiveProject, useSession, type useSessionBadges, useSyncStore } from "../../sync/store";
+import { useSession, type useSessionBadges, useSyncStore } from "../../sync/store";
 import { openInClient } from "../clients/OpenInClient";
 import { githubRepository } from "../discovery/model";
 import type { Waiting } from "../families/familyWaiting";
@@ -54,33 +48,24 @@ import { isMac } from "../keymap/platform";
 import { publishSessionOrder, useSessionOrder } from "../keymap/sessionOrder";
 import { emptyScopeState, scopeOptionLabel } from "../scopes/describe";
 import { ScopeDialog } from "../scopes/ScopeDialog";
-import { runLocationOptions, sameWhere, type Where } from "../scopes/where";
+import { runLocationOptions, sameWhere } from "../scopes/where";
 import { AdapterSlot } from "./AdapterSlots";
 import { sessionMenuItems } from "./ConversationHeader";
 import { useSessionContext } from "./hooks";
 import {
   isBusy,
   isLive,
-  NAV_GROUPINGS,
-  NAV_SORTS,
-  type NavGrouping,
   type NavOutside,
   type NavRow,
   type NavSection,
   navOutsideRow,
-  navRowCount,
-  type StatusBucket,
   sessionNameTooltip,
 } from "./model";
 import { useSessionName } from "./place";
 import { archiveWithUndo, clearNeedsInput } from "./rowActions";
 import { useSessionActions } from "./SessionActions";
-import {
-  BUCKET_STATUS,
-  describeSessionRow,
-  emptyListTitle,
-  shortActivity,
-} from "./sessionListPresentation";
+import { HOME_SECTIONS, type HomeRow, homeHref } from "./sessionHome";
+import { describeSessionRow, emptyListTitle, shortActivity } from "./sessionListPresentation";
 import { useSessionListModel } from "./useSessionListModel";
 
 export interface NavigatorProps {
@@ -93,7 +78,7 @@ export interface NavigatorProps {
   style?: CSSProperties;
 }
 
-/** A flat list of sessions, with optional grouping and independent filters and sorting. */
+/** Sessions, by what they need from you: Needs you, Working, Recent. */
 export function Navigator({
   selectedId,
   onNewSession,
@@ -103,8 +88,7 @@ export function Navigator({
   style,
 }: NavigatorProps) {
   const screen = variant === "screen";
-  // A phone on its side keeps the search behind a button and the filters on one row, as a phone
-  // does, so the list keeps the height.
+  // A phone on its side keeps the search behind a button, as a phone does.
   const short = useShortViewport();
   const breakpoint = useBreakpoint();
   const tuckSearch = screen || short;
@@ -112,10 +96,9 @@ export function Navigator({
   const {
     setPrefs,
     prefs,
-    sort,
-    groupBy,
     hydrated,
     projects,
+    workspaces,
     sessions,
     hostsMap,
     scopes,
@@ -127,15 +110,13 @@ export function Navigator({
     hosts,
     projectList,
     archived,
-    queue,
     list,
     counts,
     latestNeedsInput,
+    hiddenNeeds,
     orderIds,
-    filterOptions,
     scopeName,
     whereName,
-    anyFilter,
     canStart,
     ready,
     outsideLabel,
@@ -143,106 +124,146 @@ export function Navigator({
     pending,
     waiting,
     external,
-    externalCounts,
   } = model;
-  // Rows glide to their new place when the order changes, so the eye can follow them.
+  const activityCount = useActivityCount();
   const listRef = useRef<HTMLDivElement>(null);
-  useFlipList(listRef);
   const fit = useFitDensity(() => (listRef.current ? [listRef.current] : []), {
     locked: prefs.query !== "",
   });
   const [editingScope, setEditingScope] = useState<string | "new" | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [locationOpen, setLocationOpen] = useState(false);
   useEffect(() => {
     if (!screen && prefs.filter !== "archived") publishSessionOrder(orderIds);
   }, [orderIds, screen, prefs.filter]);
   const navigate = useNavigate();
-  const viewItems: (MenuItem | MenuHeading | "separator")[] = [
-    { id: "group-heading", heading: "Group by" },
-    ...NAV_GROUPINGS.map(
-      (g): MenuItem => ({
-        id: `group-${g.value}`,
-        label: g.label,
-        hint: g.hint,
-        kind: "radio",
-        checked: !queue && groupBy === g.value,
-        disabled: queue,
-        ...(queue ? { hint: "The queue is one list" } : {}),
-        onSelect: () => setPrefs({ ...prefs, groupBy: g.value }),
-      }),
-    ),
-    "separator",
-    { id: "sort-heading", heading: "Sort by" },
-    ...NAV_SORTS.map(
-      (s): MenuItem => ({
-        id: `sort-${s.value}`,
-        label: s.label,
-        hint: s.hint,
-        kind: "radio",
-        checked: sort === s.value,
-        onSelect: () => setPrefs({ ...prefs, sort: s.value }),
-      }),
-    ),
+
+  const selectedSession = selectedId ? sessions[selectedId] : undefined;
+  const selectedProjectId =
+    selectedSession?.projectId ??
+    (selectedSession?.workspaceId ? workspaces[selectedSession.workspaceId]?.projectId : undefined);
+  const project = selectedProjectId ? projects[selectedProjectId] : undefined;
+  const locations = runLocationOptions(hostsMap, sessions);
+  const filterName = [whereName ?? "All hosts", scopeName].filter(Boolean).join(" · ");
+  const show = (filter: typeof prefs.filter, label: string): MenuItem => ({
+    id: `show-${filter}`,
+    label,
+    kind: "radio",
+    checked: prefs.filter === filter,
+    onSelect: () => setPrefs({ ...prefs, filter }),
+  });
+  const menuItems: (MenuItem | MenuHeading | "separator")[] = [
+    { id: "host-heading", heading: "Host" },
     {
-      id: "needs-first",
-      label: "Needs input first",
-      kind: "checkbox",
-      checked: prefs.needsInputFirst,
-      disabled: queue,
-      onSelect: () => setPrefs({ ...prefs, needsInputFirst: !prefs.needsInputFirst }),
+      id: "host-all",
+      label: "All hosts",
+      kind: "radio",
+      checked: !where,
+      onSelect: () => setWhere(null),
     },
+    ...[...locations.hosts, ...locations.clients].map(
+      (choice): MenuItem => ({
+        id: `host-${JSON.stringify(choice.where)}`,
+        label: choice.label,
+        kind: "radio",
+        checked: !!where && sameWhere(where, choice.where),
+        onSelect: () => setWhere(choice.where),
+      }),
+    ),
     "separator",
+    { id: "scope-heading", heading: "Scope" },
+    {
+      id: "scope-all",
+      label: "All sessions",
+      kind: "radio",
+      checked: !scope,
+      onSelect: () => setSelectedScopeId(null),
+    },
+    ...Object.values(scopes).map(
+      (v): MenuItem => ({
+        id: `scope-${v.id}`,
+        label: scopeOptionLabel(v),
+        kind: "radio",
+        checked: scope?.id === v.id,
+        onSelect: () => setSelectedScopeId(v.id),
+      }),
+    ),
+    ...(scope
+      ? [
+          {
+            id: "scope-edit",
+            label: "Edit scope…",
+            hint: describeScope(scope),
+            onSelect: () => setEditingScope(scope.id),
+          },
+          {
+            id: "open-scope-in",
+            label: "Open scope in…",
+            icon: <SquareArrowOutUpRight aria-hidden className="size-4" />,
+            onSelect: () => openInClient({ kind: "scope", id: scope.id }, scope.name),
+          },
+        ]
+      : []),
+    { id: "scope-new", label: "New scope…", onSelect: () => setEditingScope("new") },
+    "separator",
+    { id: "show-heading", heading: "Show" },
+    show("active", "All sessions"),
+    show("attention", "Needs you"),
+    show("archived", "Archived"),
     {
       id: "subagents",
       label: "Show subagents",
-      hint: "List sessions started by another session",
       kind: "checkbox",
       checked: prefs.showSubagents,
       onSelect: () => setPrefs({ ...prefs, showSubagents: !prefs.showSubagents }),
     },
-    "separator",
-    ...(scope
-      ? [
-          {
-            id: "open-scope-in",
-            label: "Open scope in…",
-            description: `Show every live session in ${scope.name}, not only the rows shown here, once in a client`,
-            icon: <SquareArrowOutUpRight aria-hidden className="size-4" />,
-            onSelect: () => openInClient({ kind: "scope", id: scope.id }, scope.name),
-          } satisfies MenuItem,
-        ]
-      : []),
-    {
-      id: "filter-location",
-      label: "Filter by run location…",
-      icon: <Server aria-hidden className="size-4" />,
-      onSelect: () => setLocationOpen(true),
-    },
   ];
   if (latestNeedsInput) {
-    viewItems.push({
+    menuItems.push("separator", {
       id: "needs-input-jump",
-      label: "Open latest session needing input",
-      icon: <MessageCircleQuestion className="size-4" />,
+      label: "Open what has waited longest",
+      icon: <MessageCircleQuestion aria-hidden className="size-4" />,
       onSelect: () =>
         navigate(`/code/${encodeURIComponent(latestNeedsInput)}`, { state: BACK_STATE }),
     });
   }
+  if (project) {
+    menuItems.push(
+      "separator",
+      { id: "project-heading", heading: project.name },
+      {
+        id: "project-new",
+        label: `New session in ${project.name}`,
+        icon: <Plus aria-hidden className="size-4" />,
+        onSelect: () => onNewSession(project.id),
+      },
+      {
+        id: "project-open",
+        label: `Open all of ${project.name} in…`,
+        icon: <SquareArrowOutUpRight aria-hidden className="size-4" />,
+        onSelect: () => openInClient({ kind: "project", id: project.id }, project.name),
+      },
+    );
+    if (githubRepository(project))
+      menuItems.push({
+        id: "project-browse",
+        label: "Browse repository issues",
+        icon: <BookOpen aria-hidden className="size-4" />,
+        onSelect: () => onBrowseRepository(project.id),
+      });
+  }
 
   const searchShown = !tuckSearch || searchOpen || prefs.query !== "";
-  const clearFilters = () => {
+  const resetFilters = () => {
     model.clearFilters();
     setSearchOpen(false);
   };
-  const [collapsed, setCollapsed] = useFilter<string[]>("navigator-collapsed", []);
   const [rowActions, setRowActions] = useState<{
     id: string;
     open: boolean;
     intent: RowIntent;
     n: number;
   }>({ id: "", open: false, intent: "sheet", n: 0 });
-  const rowProps = {
+  const rowProps: RowProps = {
     selectedId,
     framed: !screen && !short && breakpoint === "desktop",
     now: new Date(),
@@ -256,10 +277,12 @@ export function Navigator({
           setRowActions((r) => ({ id, open: intent === "sheet", intent, n: r.n + 1 }))
       : undefined,
   };
+  const empty = list.rows.length === 0 && list.sections.length === 0;
+  const filtered = !!prefs.query || !!where || !!scope || prefs.filter !== "active";
   let body: ReactNode;
   if (!hydrated) {
     body = <ListLoading label="Loading sessions…" />;
-  } else if (hosts.length === 0 && list.rows.length === 0 && list.sections.length === 0) {
+  } else if (hosts.length === 0 && empty) {
     body = (
       <EmptyState
         icon={<Server className="size-8" />}
@@ -273,7 +296,7 @@ export function Navigator({
         }
       />
     );
-  } else if (projectList.length === 0 && list.rows.length === 0 && list.sections.length === 0) {
+  } else if (projectList.length === 0 && empty) {
     body = (
       <EmptyState
         icon={<FolderGit2 className="size-8" />}
@@ -282,75 +305,50 @@ export function Navigator({
         action={{ label: "Open Projects", to: "/settings/projects" }}
       />
     );
-  } else if (prefs.filter === "archived" && archived.loading && navRowCount(list) === 0) {
+  } else if (prefs.filter === "archived" && archived.loading && !counts.archived) {
     body = <ListLoading label="Loading archived sessions…" />;
-  } else if (prefs.filter === "archived" && archived.error && navRowCount(list) === 0) {
+  } else if (prefs.filter === "archived" && archived.error && !counts.archived) {
     body = <ErrorState compact title="Could not load archived sessions" error={archived.error} />;
   } else if (!counts[prefs.filter] && external.length === 0) {
     const kept = navOutsideRow(list);
-    const statusTitle = (what: string | null) =>
-      emptyListTitle({ filter: prefs.filter, query: "", whereName: what, scopeName: null });
-    const showAll =
-      prefs.filter !== "current"
-        ? { label: "Show current", onClick: () => setPrefs({ ...prefs, filter: "current" }) }
-        : undefined;
-    const empty = prefs.query ? (
-      <EmptyState
-        icon={<Search className="size-8" />}
-        title="No matches"
-        description={`Nothing matches "${prefs.query}".`}
-        action={{ label: "Clear search", onClick: () => setPrefs({ ...prefs, query: "" }) }}
-      />
-    ) : where ? (
-      <EmptyState
-        title={statusTitle(whereName)}
-        description={
-          where.kind === "client"
-            ? "Terminal filters show only sessions open there now."
-            : scope
-              ? `No session in ${scope.name} runs on this host.`
-              : "No session runs on this host."
-        }
-        action={{ label: "Clear run location", onClick: () => setWhere(null) }}
-        secondaryAction={where.kind === "host" ? showAll : undefined}
-      />
-    ) : scope ? (
-      <EmptyState
-        {...emptyScopeState(scope, {
-          filter: prefs.filter,
-          source: describeScope(scope),
-          origin: window.location.host,
-        })}
-        action={{ label: "New session", onClick: () => onNewSession() }}
-        secondaryAction={
-          showAll ?? { label: "All sessions", onClick: () => setSelectedScopeId(null) }
-        }
-      />
-    ) : (
-      <EmptyState
-        title={statusTitle(null)}
-        description={
-          prefs.filter === "archived"
-            ? "Sessions you archive, and ones PiFi archives, are listed here."
-            : "Start a session in one of your projects."
-        }
-        action={{ label: "New session", onClick: () => onNewSession() }}
-        secondaryAction={showAll}
-      />
-    );
+    const title = emptyListTitle({
+      filter: prefs.filter,
+      query: prefs.query,
+      whereName,
+      scopeName,
+    });
+    const reset = { label: "Reset filters", onClick: resetFilters };
     body = (
       <>
-        {empty}
+        {scope && !prefs.query && !where ? (
+          <EmptyState
+            {...emptyScopeState(scope, {
+              filter: prefs.filter,
+              source: describeScope(scope),
+              origin: window.location.host,
+            })}
+            action={{ label: "New session", onClick: () => onNewSession() }}
+            secondaryAction={reset}
+          />
+        ) : filtered ? (
+          <EmptyState title={title} description={`Showing ${filterName}.`} action={reset} />
+        ) : (
+          <EmptyState
+            title={title}
+            description="Start a session in one of your projects."
+            action={{ label: "New session", onClick: () => onNewSession() }}
+          />
+        )}
         {kept && (
-          <ul aria-label="Open session" className="flex min-w-0 flex-col gap-0.5 pb-2">
+          <ul aria-label="Open session" className="min-w-0 pb-2">
             <SessionRow row={kept} {...rowProps} />
           </ul>
         )}
       </>
     );
-  } else if (groupBy === "none") {
+  } else if (prefs.filter === "archived") {
     body = (
-      <ul aria-label="Sessions" className="flex min-w-0 flex-col gap-0.5 pb-4">
+      <ul aria-label="Archived sessions" className={LIST}>
         {list.rows.map((row) => (
           <SessionRow key={row.session.id} row={row} {...rowProps} />
         ))}
@@ -358,69 +356,50 @@ export function Navigator({
     );
   } else {
     body = (
-      <div className="flex min-w-0 flex-col gap-2 pb-4">
-        {list.sections.map((section) => {
-          const host = section.hostId ? hostsMap[section.hostId] : null;
-          const location: Where | null =
-            host && !host.revokedAt ? { kind: "host", id: host.id } : null;
-          const previous = section.projectId ? projects[section.projectId] : null;
-          const project = previous && isActiveProject(previous) ? previous : null;
-          return (
-            <SessionGroup
-              key={section.key}
-              section={section}
-              groupBy={groupBy}
-              onNew={project ? () => onNewSession(project.id) : undefined}
-              onOpenIn={
-                project
-                  ? () => openInClient({ kind: "project", id: project.id }, project.name)
-                  : undefined
-              }
-              onBrowse={
-                project && githubRepository(project)
-                  ? () => onBrowseRepository(project.id)
-                  : undefined
-              }
-              onOnly={
-                location && !sameWhere(location, where) ? () => setWhere(location) : undefined
-              }
-              collapsed={collapsed.includes(section.key)}
-              onToggle={() =>
-                setCollapsed(
-                  collapsed.includes(section.key)
-                    ? collapsed.filter((k) => k !== section.key)
-                    : [...collapsed, section.key],
-                )
-              }
-              {...rowProps}
-            />
-          );
-        })}
+      <div className="flex min-w-0 flex-col gap-4 pb-4">
+        {list.sections.map((section) => (
+          <SessionSection key={section.key} section={section} {...rowProps} />
+        ))}
       </div>
     );
   }
 
-  const scopePicker = (
-    <ViewFilter
-      scopes={scopes}
-      scope={scope}
-      title={scope ? describeScope(scope) : undefined}
-      onChange={setSelectedScopeId}
-      onNew={() => setEditingScope("new")}
-      onEdit={scope ? () => setEditingScope(scope.id) : undefined}
-    />
+  const filterMenu = (
+    <div data-testid="session-filters" className="flex min-w-0 flex-wrap items-center gap-x-2 pb-1">
+      <Menu
+        label="Host and scope"
+        items={menuItems}
+        trigger={(p) => (
+          <button
+            {...p}
+            type="button"
+            data-testid="host-filter"
+            aria-label={`Host and scope: ${filterName}`}
+            className="tap inline-flex h-11 max-w-full min-w-0 items-center gap-1.5 rounded-lg px-1.5 text-sm font-medium text-muted hover:bg-surface-2 hover:text-text pointer-fine:h-8"
+          >
+            <Laptop aria-hidden className="size-4 shrink-0" />
+            <span className="truncate">
+              {prefs.filter === "active"
+                ? filterName
+                : `${filterName} · ${prefs.filter === "archived" ? "Archived" : "Needs you"}`}
+            </span>
+            <ChevronDown aria-hidden className="size-3.5 shrink-0" />
+          </button>
+        )}
+      />
+      {hiddenNeeds > 0 && (
+        <button
+          type="button"
+          data-testid="show-all-hosts"
+          onClick={() => setWhere(null)}
+          className="tap inline-flex min-h-8 items-center gap-1 text-xs font-medium text-warning hover:underline"
+        >
+          <CircleAlert aria-hidden className="size-3.5" />
+          Show all hosts ({hiddenNeeds} {hiddenNeeds === 1 ? "needs" : "need"} you)
+        </button>
+      )}
+    </div>
   );
-  const clearButton = anyFilter && (
-    <button
-      type="button"
-      data-testid="clear-filters"
-      onClick={clearFilters}
-      className="tap ml-auto inline-flex h-8 shrink-0 items-center rounded-md px-1.5 text-xs font-medium text-accent hover:underline"
-    >
-      Clear
-    </button>
-  );
-
   const searchField = (
     <div className="relative min-w-0 flex-1">
       <Search
@@ -444,48 +423,10 @@ export function Navigator({
     setSearchOpen(false);
     if (prefs.query) setPrefs({ ...prefs, query: "" });
   };
-
-  const filtersRow = ready && (
-    <div data-testid="session-filters" className="flex min-w-0 items-start gap-1 pb-1">
-      <ChipTabs
-        className="flex-1"
-        wrap={!screen && !short}
-        label="Session filter"
-        options={filterOptions.map(({ count, ...option }) => ({
-          ...option,
-          badge: (
-            <FilterCount
-              value={option.value}
-              count={count === null ? null : count + externalCounts[option.value]}
-            />
-          ),
-        }))}
-        value={prefs.filter}
-        onChange={(v) => setPrefs({ ...prefs, filter: v })}
-      />
-      {!screen && (
-        <Menu
-          label="View options"
-          items={viewItems}
-          trigger={(p) => (
-            <IconButton
-              {...p}
-              size="sm"
-              label="View options"
-              className="size-11 shrink-0 pointer-fine:size-8"
-              icon={<SlidersHorizontal aria-hidden className="size-[18px]" />}
-            />
-          )}
-        />
-      )}
-    </div>
-  );
-  const whereRow = ready && (whereName || anyFilter) && (
-    <div data-testid="navigator-filters" className="flex min-w-0 items-center gap-2 pb-1">
-      {whereName && <RunLocationChip value={whereName} onClear={() => setWhere(null)} />}
-      {clearButton}
-    </div>
-  );
+  const search =
+    tuckSearch && ready && searchShown
+      ? { field: searchField, onCancel: closeSearch, cancelTestId: "toggle-search" }
+      : null;
   const scopeDialog = (
     <ScopeDialog
       editing={editingScope}
@@ -499,24 +440,23 @@ export function Navigator({
       : hydrated && projectList.length === 0
         ? "Connect GitHub to start project sessions"
         : "New session";
-  const locationDialog = locationOpen && (
-    <RunLocationDialog
-      screen={screen}
-      options={runLocationOptions(hostsMap, sessions)}
-      value={where}
-      valueLabel={whereName}
-      onClose={() => setLocationOpen(false)}
-      onChange={(choice) => {
-        setWhere(choice);
-        setLocationOpen(false);
-      }}
-    />
-  );
   const listBody = (
     <ListDensityContext.Provider value={fit.density}>
       {screen && <ScreenTop />}
-      {/* A phone's rows are cards: they keep a margin from the screen's edges. */}
       <div className={cn(screen && "px-2 pt-1")}>
+        {activityCount > 0 && prefs.filter !== "archived" && (
+          <Link
+            to="/attention"
+            state={BACK_STATE}
+            data-testid="activity-row"
+            data-keyboard-item
+            className="mb-2 flex min-h-11 items-center gap-3 border-b border-border px-2 text-sm hover:bg-surface-2/70"
+          >
+            <Activity aria-hidden className="size-4 shrink-0 text-warning" />
+            <span className="min-w-0 flex-1 truncate font-medium">Activity</span>
+            <span className="shrink-0 text-xs text-muted">{activityCount} outstanding</span>
+          </Link>
+        )}
         {body}
         <FeedSections sections={external} />
       </div>
@@ -539,18 +479,19 @@ export function Navigator({
       onClose={() => setRowActions((r) => ({ ...r, open: false }))}
     />
   );
+  const searchButton = () => setSearchOpen(true);
 
   if (screen) {
     return (
       <Screen
         scroll="content"
         largeTitle
-        title={ready ? scopePicker : "Sessions"}
-        titleText={scope?.name ?? "All sessions"}
+        title="Sessions"
+        titleText="Sessions"
         testId="navigator"
-        actions={[
+        actions={
           // While the search is open, its field and Cancel stand in for this button.
-          ...(ready && !searchShown
+          ready && !searchShown
             ? [
                 {
                   id: "search",
@@ -559,18 +500,11 @@ export function Navigator({
                   symbol: "magnifyingglass",
                   testId: "toggle-search",
                   ariaExpanded: false,
-                  onPress: () => setSearchOpen(true),
+                  onPress: searchButton,
                 },
               ]
-            : []),
-          {
-            id: "view",
-            label: "View options",
-            icon: <SlidersHorizontal aria-hidden className="size-5" />,
-            symbol: "slider.horizontal.3",
-            menu: viewItems,
-          },
-        ]}
+            : []
+        }
         primaryAction={{
           label: "New session",
           icon: <Plus aria-hidden className="size-7" />,
@@ -580,15 +514,10 @@ export function Navigator({
           title: startTitle,
           onPress: () => onNewSession(),
         }}
-        search={
-          ready && searchShown
-            ? { field: searchField, onCancel: closeSearch, cancelTestId: "toggle-search" }
-            : null
-        }
+        search={search}
         subheader={
           <div data-testid="navigator-header" className="px-screen">
-            {filtersRow}
-            {whereRow}
+            {ready && filterMenu}
           </div>
         }
       >
@@ -602,7 +531,6 @@ export function Navigator({
           className={cn("absolute inset-0 flex min-h-0 min-w-0 flex-col bg-bg", className)}
         >
           {scopeDialog}
-          {locationDialog}
           <AdapterSlot sessionId={selectedId} placement="sidebar.header" />
           <div
             ref={listRef}
@@ -634,11 +562,7 @@ export function Navigator({
     >
       <div data-testid="navigator-header" className="shrink-0">
         <PageHeader
-          title={
-            <h2 aria-label="Sessions" className="flex min-w-0 flex-1">
-              {ready ? scopePicker : <span className={TITLE}>Sessions</span>}
-            </h2>
-          }
+          title={<h2 className={cn(TITLE, "min-w-0 flex-1 truncate")}>Sessions</h2>}
           actions={
             <>
               {tuckSearch && ready && (
@@ -648,7 +572,7 @@ export function Navigator({
                   aria-expanded={false}
                   className="size-11 pointer-fine:size-9"
                   icon={<Search aria-hidden className="size-5" />}
-                  onClick={() => setSearchOpen(true)}
+                  onClick={searchButton}
                 />
               )}
               <button
@@ -664,26 +588,20 @@ export function Navigator({
               </button>
             </>
           }
-          search={
-            tuckSearch && ready && searchShown
-              ? { field: searchField, onCancel: closeSearch, cancelTestId: "toggle-search" }
-              : null
-          }
+          search={search}
         >
-          {!tuckSearch && ready && <div className="flex pb-1.5">{searchField}</div>}
-          {filtersRow}
-          {whereRow}
+          {!tuckSearch && ready && <div className="flex pb-1">{searchField}</div>}
+          {ready && filterMenu}
         </PageHeader>
         {scopeDialog}
       </div>
-      {locationDialog}
       <AdapterSlot sessionId={selectedId} placement="sidebar.header" />
       <div
         ref={listRef}
         data-scroll-root
         data-list-density={fit.density}
         data-density-animate={fit.animate ? "" : undefined}
-        className="@container relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain bg-bg px-2 pt-2 [mask-image:linear-gradient(to_bottom,transparent,black_14px)]"
+        className="@container relative min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain bg-bg px-2 pt-1"
       >
         {listBody}
       </div>
@@ -693,159 +611,8 @@ export function Navigator({
   );
 }
 
-const SECTION_HEADING = "text-xs font-semibold text-subtle";
-
-function FilterCount({ value, count }: { value: string; count: number | null }) {
-  if (count === null) return null;
-  return (
-    <span data-testid={`filter-count-${value}`} className="text-xs tabular-nums opacity-60">
-      {count}
-    </span>
-  );
-}
-
-/** The visible chip and its native picker share the same bounds. */
-function ViewFilter({
-  scopes,
-  scope,
-  title,
-  onChange,
-  onNew,
-  onEdit,
-}: {
-  scopes: Record<string, Scope>;
-  scope: Scope | null;
-  title?: string;
-  onChange: (id: string | null) => void;
-  onNew: () => void;
-  onEdit?: () => void;
-}) {
-  return (
-    <div
-      data-testid="scope-chip"
-      data-active={scope ? "true" : undefined}
-      className="relative flex h-11 w-fit max-w-full min-w-0 items-center pointer-fine:h-9"
-    >
-      <span aria-hidden className="pointer-events-none flex min-w-0 items-center gap-1.5">
-        <span className={TITLE}>{scope?.name ?? "All sessions"}</span>
-        <ChevronDown className="size-4 shrink-0 text-subtle" />
-      </span>
-      <select
-        aria-label="Scope"
-        value={scope?.id ?? ""}
-        title={title}
-        onChange={(e) => {
-          const value = e.currentTarget.value;
-          if (value === "__new" || value === "__edit") {
-            e.currentTarget.value = scope?.id ?? "";
-            if (value === "__new") onNew();
-            else onEdit?.();
-          } else onChange(value || null);
-        }}
-        className="absolute inset-0 h-full w-full cursor-pointer appearance-none rounded-lg bg-transparent text-transparent [&>option]:text-text"
-      >
-        <option value="">All sessions</option>
-        {Object.values(scopes).map((v) => (
-          <option key={v.id} value={v.id}>
-            {scopeOptionLabel(v)}
-          </option>
-        ))}
-        {onEdit && <option value="__edit">Edit scope…</option>}
-        <option value="__new">New scope…</option>
-      </select>
-    </div>
-  );
-}
-
-function RunLocationChip({ value, onClear }: { value: string; onClear: () => void }) {
-  return (
-    <div
-      data-testid="where-chip"
-      data-active="true"
-      title={`Run location: ${value}`}
-      className="flex h-11 min-w-0 items-center gap-1.5 text-sm pointer-fine:h-8"
-    >
-      <span className="shrink-0 text-xs text-muted">Run location:</span>
-      <span className="min-w-0 truncate font-medium text-accent">{value}</span>
-      <IconButton
-        size="sm"
-        label="Clear run location"
-        icon={<X className="size-3.5" />}
-        onClick={onClear}
-      />
-    </div>
-  );
-}
-
-function RunLocationDialog({
-  screen,
-  options,
-  value,
-  valueLabel,
-  onChange,
-  onClose,
-}: {
-  screen: boolean;
-  options: ReturnType<typeof runLocationOptions>;
-  value: Where | null;
-  valueLabel: string | null;
-  onChange: (where: Where | null) => void;
-  onClose: () => void;
-}) {
-  const Surface = screen ? Sheet : Dialog;
-  const ref = useRef<HTMLSelectElement>(null);
-  const choices = [...options.hosts, ...options.clients];
-  const choiceKey = (where: Where) =>
-    where.kind === "host"
-      ? JSON.stringify(["host", where.id])
-      : JSON.stringify(["client", where.hostId ?? null, where.id]);
-  const selected = value && choices.find((choice) => sameWhere(choice.where, value));
-  const selectedKey = selected ? choiceKey(selected.where) : value ? "unavailable" : "";
-  const renderOptions = (items: typeof choices) =>
-    items.map(({ where, label }) => {
-      const key = choiceKey(where);
-      return (
-        <option key={key} value={key}>
-          {label}
-        </option>
-      );
-    });
-  return (
-    <Surface
-      open
-      onClose={onClose}
-      title="Filter by run location"
-      description="Terminal choices show where sessions are open now."
-      initialFocus={ref}
-      footer={<Button onClick={onClose}>Cancel</Button>}
-    >
-      <label className="flex min-w-0 flex-col gap-1.5 text-sm font-medium">
-        Run location
-        <select
-          ref={ref}
-          value={selectedKey}
-          className="tap w-full min-w-0 rounded-md border border-border bg-surface px-2 py-2 text-sm"
-          onChange={(e) => {
-            const key = e.currentTarget.value;
-            if (key !== "unavailable")
-              onChange(choices.find(({ where }) => choiceKey(where) === key)?.where ?? null);
-          }}
-        >
-          <option value="">Any location</option>
-          {selectedKey === "unavailable" && (
-            <option value="unavailable">{valueLabel} (current filter)</option>
-          )}
-          {options.hosts.length > 0 && (
-            <optgroup label="Host">{renderOptions(options.hosts)}</optgroup>
-          )}
-          {options.clients.length > 0 && (
-            <optgroup label="Current terminal">{renderOptions(options.clients)}</optgroup>
-          )}
-        </select>
-      </label>
-    </Surface>
-  );
-}
+/** Flat rows parted by rules. */
+const LIST = "flex min-w-0 flex-col divide-y divide-border";
 
 interface RowProps {
   selectedId: string | null;
@@ -874,142 +641,24 @@ const BADGE_TONE = {
 
 const NO_BADGES: ReturnType<typeof useSessionBadges>[string] = [];
 
-function SessionGroup({
-  section,
-  groupBy,
-  onNew,
-  onOpenIn,
-  onBrowse,
-  onOnly,
-  collapsed,
-  onToggle,
-  ...rowProps
-}: RowProps & {
-  section: NavSection;
-  groupBy: NavGrouping;
-  collapsed: boolean;
-  onToggle: () => void;
-  onNew?: () => void;
-  onOpenIn?: () => void;
-  onBrowse?: () => void;
-  onOnly?: () => void;
-}) {
+function SessionSection({ section, ...rowProps }: RowProps & { section: NavSection }) {
   const headingId = useId();
-  const listId = useId();
-  const count = section.rows.filter((row) => !row.outside).length;
-  const projectCard = rowProps.framed && groupBy === "project";
+  const needs = section.key === HOME_SECTIONS.needs.key;
   return (
-    <section
-      data-testid="session-group"
-      aria-labelledby={headingId}
-      className={cn(
-        "min-w-0",
-        // A project is a section of the list set off by a rule, not a card inside a card.
-        projectCard && "border-t border-[var(--workspace-rule)] first:border-t-0",
-      )}
-    >
-      <div
-        data-flip-id={`group:${section.key}`}
+    <section data-testid="session-group" aria-labelledby={headingId} className="min-w-0">
+      <h3
+        id={headingId}
         className={cn(
-          "flex min-w-0 items-center gap-1.5 px-2",
-          projectCard ? "py-1" : "pt-2 pb-0.5",
+          "flex items-center gap-1.5 px-2 pt-1 pb-0.5 text-xs font-semibold",
+          needs ? "text-warning" : "text-subtle",
         )}
       >
-        <button
-          type="button"
-          aria-expanded={!collapsed}
-          aria-controls={listId}
-          aria-label={`${collapsed ? "Expand" : "Collapse"} ${section.label}`}
-          onClick={onToggle}
-          className="tap -ml-1 inline-flex size-6 shrink-0 items-center justify-center rounded text-subtle hover:bg-surface-2 hover:text-text"
-        >
-          <ChevronRight
-            aria-hidden
-            className={cn("size-3.5 transition-transform", !collapsed && "rotate-90")}
-          />
-        </button>
-        <h3
-          id={headingId}
-          title={section.label}
-          className={cn(
-            SECTION_HEADING,
-            "flex min-w-0 items-center gap-1.5 truncate",
-            groupBy === "status" && "text-text",
-          )}
-        >
-          {groupBy === "status" ? (
-            <StatusPill
-              status={BUCKET_STATUS[section.key.slice(2) as StatusBucket]}
-              label={section.label}
-            />
-          ) : (
-            <>
-              {groupBy === "project" && <ProjectAvatar name={section.label} />}
-              <span className="truncate">{section.label}</span>
-            </>
-          )}
-        </h3>
-        <span className="flex-1" />
-        {section.hostState && section.hostState !== "connected" && (
-          <StatusChip kind="host" value={section.hostState} size="sm" />
-        )}
-        <span className="shrink-0 text-xs text-subtle tabular-nums">
-          {count}
-          <span className="sr-only"> {count === 1 ? "session" : "sessions"}</span>
-        </span>
-        {onOnly && (
-          <button
-            type="button"
-            data-testid="group-only"
-            aria-label={`Only ${section.label}`}
-            title={`Show only sessions on ${section.label}`}
-            onClick={onOnly}
-            className="tap shrink-0 rounded-md px-1.5 py-0.5 text-xs text-muted hover:bg-surface-2 hover:text-text"
-          >
-            Only this
-          </button>
-        )}
-        {onBrowse && (
-          <IconButton
-            size="sm"
-            label={`Browse repository issues in ${section.label}`}
-            icon={<BookOpen aria-hidden className="size-4" />}
-            onClick={onBrowse}
-            className="size-7"
-          />
-        )}
-        {onOpenIn && (
-          <IconButton
-            size="sm"
-            label={`Open all of ${section.label} in…`}
-            icon={<SquareArrowOutUpRight aria-hidden className="size-4" />}
-            onClick={onOpenIn}
-            className="size-7"
-          />
-        )}
-        {onNew && (
-          <IconButton
-            size="sm"
-            label={`New session in ${section.label}`}
-            icon={<Plus aria-hidden className="size-4" />}
-            onClick={onNew}
-            className="size-7"
-          />
-        )}
-      </div>
-      <ul
-        id={listId}
-        aria-labelledby={headingId}
-        className={cn(
-          "flex min-w-0 flex-col gap-0.5",
-          projectCard ? "pr-1 pb-1 pl-2 empty:hidden" : "mt-1",
-        )}
-      >
-        {(collapsed
-          ? section.rows.filter((r) => r.session.id === rowProps.selectedId)
-          : section.rows
-        ).map((row) => (
-          <SessionRow key={row.session.id} row={row} groupBy={groupBy} {...rowProps} />
+        {needs && <CircleAlert aria-hidden className="size-3.5" />}
+        {section.label}
+      </h3>
+      <ul aria-labelledby={headingId} className={LIST}>
+        {section.rows.map((row) => (
+          <SessionRow key={row.session.id} row={row} {...rowProps} />
         ))}
       </ul>
     </section>
@@ -1018,7 +667,6 @@ function SessionGroup({
 
 function SessionRowContent({
   row,
-  groupBy,
   pending,
   badges,
   scopeName,
@@ -1027,7 +675,6 @@ function SessionRowContent({
   waiting,
 }: {
   row: NavRow;
-  groupBy: NavGrouping;
   pending: string | null;
   badges: typeof NO_BADGES;
   /** The replies this session waits on, with the sessions that owe them. */
@@ -1037,9 +684,8 @@ function SessionRowContent({
   /** The last-activity time, beside the title. */
   activity: ReactNode;
 }) {
-  const { session, where, issue, name } = row;
   const view = describeSessionRow(row, {
-    groupBy,
+    groupBy: "status",
     pending,
     waiting,
     badges,
@@ -1047,15 +693,17 @@ function SessionRowContent({
     outsideLabel,
     now: new Date(0),
   });
-  const { status, meta, preview, showPreview, previewOnLine2, showWhere } = view;
-  const urgent = !!pending?.trim() || session.runtime === "failed";
-  const identityLine = (
-    <>
-      {view.avatar && <ProjectAvatar name={view.avatar} />}
-      <span className="min-w-0 flex-1 truncate" title={meta || undefined}>
-        {meta}
-      </span>
-    </>
+  const { status, title, meta, preview, showPreview, previewOnLine2, previewTone } = view;
+  const { wait, host } = row as Partial<HomeRow>;
+  const warn = previewTone === "warning";
+  const previewText = (
+    <span
+      data-testid="row-preview"
+      className={cn("block min-w-0 truncate", warn && "text-warning")}
+      title={preview ?? undefined}
+    >
+      {preview}
+    </span>
   );
   return (
     <span className="flex min-w-0 flex-1 items-start gap-3">
@@ -1077,125 +725,53 @@ function SessionRowContent({
           )}
           <span
             data-testid="session-title"
-            className="min-w-0 flex-1 truncate text-callout leading-5 font-semibold pointer-fine:text-sm phone:text-subhead"
-            title={sessionNameTooltip(name, session.title)}
+            className={cn(
+              "min-w-0 flex-1 text-callout leading-5 font-semibold pointer-fine:text-sm phone:text-subhead",
+              wait?.question ? "line-clamp-2 break-words" : "truncate",
+            )}
+            title={wait?.question ?? sessionNameTooltip(row.name, row.session.title)}
           >
-            {name.primary}
+            {title}
           </span>
           {activity}
         </span>
-        {(previewOnLine2 || meta || row.leaves || row.outside || waiting || badges.length > 0) && (
-          <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs leading-4 text-muted">
-            {previewOnLine2 ? (
-              <span
-                data-testid="row-preview"
-                className={cn("min-w-0 flex-1 truncate", pending?.trim() && "text-warning")}
-                title={preview ?? undefined}
-              >
-                {preview}
-              </span>
-            ) : (
-              identityLine
+        <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs leading-4 text-muted">
+          {view.avatar && <ProjectAvatar name={view.avatar} />}
+          <span
+            className={cn(
+              "min-w-0 flex-1",
+              wait?.question ? "line-clamp-2 break-words" : "truncate",
             )}
-            {row.leaves && (
-              <span
-                data-testid="row-no-issue"
-                className="shrink-0 rounded bg-surface-2 px-1.5"
-                title={`In ${scopeName ?? "this scope"} only while it is live. Pin it or link an issue to keep it.`}
-              >
-                No issue
-              </span>
-            )}
-            {waiting && (
-              <span
-                data-testid="row-waiting"
-                title={`Waiting on a reply from ${waiting.on}`}
-                className="max-w-[40%] shrink-0 truncate rounded bg-surface-2 px-1.5"
-              >
-                waiting on {waiting.count}
-              </span>
-            )}
-            {row.outside && (
-              <span
-                data-testid="row-outside"
-                data-reason={row.outside}
-                className="max-w-[40%] shrink-0 truncate rounded bg-surface-2 px-1.5"
-                title="Listed because it is open"
-              >
-                {outsideLabel(row.outside)}
-              </span>
-            )}
-            {badges.slice(0, 2).map((b) => (
-              <span
-                key={`${b.adapterId}:${b.id}`}
-                data-testid="row-badge"
-                title={b.text}
-                className={cn(
-                  "max-w-[30%] shrink-0 truncate rounded bg-surface-2 px-1.5",
-                  BADGE_TONE[b.tone ?? "muted"],
-                )}
-              >
-                {b.text}
-              </span>
-            ))}
+            title={meta || undefined}
+          >
+            {[meta, !wait?.question && !wait?.local && view.showWhere ? host : null]
+              .filter(Boolean)
+              .join(" · ")}
           </span>
-        )}
-        {previewOnLine2 && meta && (
-          <Reveal as="span" at={["standard", "comfortable"]} className="pt-0.5">
-            <span className="flex min-w-0 items-center gap-1.5 text-xs leading-4 text-muted">
-              {identityLine}
-            </span>
-          </Reveal>
-        )}
-        {!urgent && showPreview && (
-          <>
-            <Reveal as="span" at={["standard"]} className="pt-0.5">
-              <span
-                data-testid="row-preview"
-                className="block truncate text-xs leading-4 text-muted"
-                title={preview ?? undefined}
-              >
-                {preview}
-              </span>
-            </Reveal>
-            <Reveal as="span" at={["comfortable"]} className="pt-0.5">
-              <span
-                data-testid="row-preview-full"
-                className="line-clamp-2 break-words text-xs leading-4 text-muted"
-              >
-                {preview}
-              </span>
-            </Reveal>
-          </>
-        )}
-        {(showWhere || issue) && (
-          <Reveal as="span" at={["comfortable"]} className="pt-0.5">
+          {view.pills.map((pill, i) => (
             <span
-              data-testid="row-details"
-              className="flex min-w-0 items-center gap-1.5 text-xs leading-4 text-subtle"
+              // A session may carry several badges of its own.
+              // biome-ignore lint/suspicious/noArrayIndexKey: the pills have no other identity
+              key={`${pill.id}:${i}`}
+              data-testid={`row-${pill.id}`}
+              title={pill.title}
+              className={cn(
+                "max-w-[35%] shrink-0 truncate rounded bg-surface-2 px-1.5",
+                pill.tone && BADGE_TONE[pill.tone as keyof typeof BADGE_TONE],
+              )}
             >
-              {showWhere && where && (
-                <span
-                  data-testid="row-where"
-                  title={where.label}
-                  className="flex max-w-[45%] shrink-0 items-center gap-1"
-                >
-                  {where.kind === "terminal" ? (
-                    <SquareTerminal aria-hidden className="size-3.5 shrink-0" />
-                  ) : (
-                    <Server aria-hidden className="size-3.5 shrink-0" />
-                  )}
-                  <span className="truncate">{where.label}</span>
-                </span>
-              )}
-              {issue && (
-                <span className="min-w-0 truncate" title={issue.title}>
-                  #{issue.number} {issue.title}
-                </span>
-              )}
+              {pill.text}
             </span>
-          </Reveal>
-        )}
+          ))}
+        </span>
+        {showPreview &&
+          (previewOnLine2 ? (
+            <span className="pt-0.5 text-xs leading-4 text-muted">{previewText}</span>
+          ) : (
+            <Reveal as="span" at={["standard", "comfortable"]} className="pt-0.5">
+              <span className="text-xs leading-4 text-muted">{previewText}</span>
+            </Reveal>
+          ))}
       </span>
     </span>
   );
@@ -1203,11 +779,9 @@ function SessionRowContent({
 
 function SessionRow({
   row,
-  groupBy = "none",
   ...rowProps
 }: RowProps & {
   row: NavRow;
-  groupBy?: NavGrouping;
 }) {
   const { selectedId, now, scopeName, outsideLabel, onRowActions } = rowProps;
   const { session, attention } = row;
@@ -1291,7 +865,7 @@ function SessionRow({
         data-testid="session-row"
         data-keyboard-item
         data-keyboard-opens-composer={session.id}
-        to={`/code/${encodeURIComponent(session.id)}`}
+        to={homeHref(row)}
         state={BACK_STATE}
         // A committed open (click, Enter; never a hover) starts the transcript's read with the
         // route change instead of after it.
@@ -1304,14 +878,13 @@ function SessionRow({
           // A phone centres a one-line row in its card; the wide list keeps it at the top.
           "flex min-h-[52px] min-w-0 items-start rounded-lg px-2 py-[7px] outline-offset-[-2px] pointer-fine:min-h-11 pointer-fine:py-1 phone:items-center",
           selected && rowProps.framed && "bg-[var(--workspace-selection)] text-text",
-          selected && !rowProps.framed && "bg-surface shadow-xs ring-1 ring-border",
+          selected && !rowProps.framed && "bg-surface-2",
           !selected && "hover:bg-surface-2/70",
           swipeable && cn(LONG_PRESS_CLASS, "pifi-press-row"),
         )}
       >
         <SessionRowContent
           row={row}
-          groupBy={groupBy}
           pending={pending}
           badges={badges}
           scopeName={scopeName}
@@ -1344,8 +917,7 @@ function SessionRow({
   return (
     <li data-flip-id={session.id} className={cn("min-w-0", row.startedDepth === 1 && "ml-4")}>
       {swipeable ? (
-        // A phone's row is a card: the surface colour on the page's, as it always was.
-        <SwipeRow leading={leading} trailing={trailing} className="rounded-lg" tile>
+        <SwipeRow leading={leading} trailing={trailing}>
           {line}
         </SwipeRow>
       ) : (

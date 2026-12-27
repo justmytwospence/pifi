@@ -37,6 +37,23 @@ export function initialFormState(fields: Field[]): FormState {
   return out;
 }
 
+/** A saved draft over the form's initial state, keeping only choices the form still offers. */
+export function restoreFormState(fields: Field[], saved: FormState | undefined): FormState {
+  const out = initialFormState(fields);
+  for (const f of fields) {
+    const draft = saved?.[f.name];
+    if (!draft) continue;
+    out[f.name] =
+      f.kind === "text"
+        ? draft
+        : {
+            ...draft,
+            selected: draft.selected.filter((v) => f.options.some((o) => o.value === v)),
+          };
+  }
+  return out;
+}
+
 /** The value a field contributes, or undefined when nothing is chosen. */
 export function fieldValue(field: Field, st: FieldState | undefined): FormValue | undefined {
   if (!st) return undefined;
@@ -101,6 +118,8 @@ export function validateForm(fields: Field[], state: FormState): Record<string, 
     } else if (f.kind === "multiselect") {
       const n = st.selected.length + (st.otherChosen && st.otherText.trim() ? 1 : 0);
       if (st.otherChosen && !st.otherText.trim()) errors[f.name] = "Enter a value for Other";
+      else if (st.otherChosen && st.selected.includes(st.otherText.trim()))
+        errors[f.name] = "That answer is already chosen";
       else if (f.min !== undefined && n < f.min) errors[f.name] = `Choose at least ${f.min}`;
       else if (f.max !== undefined && n > f.max) errors[f.name] = `Choose at most ${f.max}`;
     }

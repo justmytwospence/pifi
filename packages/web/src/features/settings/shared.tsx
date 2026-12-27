@@ -41,6 +41,8 @@ export interface SectionDef {
   description: string;
   icon: LucideIcon;
   group: SectionGroup;
+  /** False: the page stays at its URL but no list or search offers it. */
+  advertised?: boolean;
 }
 
 export const SECTIONS: SectionDef[] = [
@@ -64,6 +66,7 @@ export const SECTIONS: SectionDef[] = [
     description: "Where it runs and what wakes it",
     icon: Compass,
     group: "Workspace",
+    advertised: false,
   },
   {
     path: "sessions",
@@ -151,9 +154,11 @@ export const SECTIONS: SectionDef[] = [
   },
 ];
 
+export const ADVERTISED_SECTIONS = SECTIONS.filter((s) => s.advertised !== false);
+
 export const SECTION_GROUPS: { label: SectionGroup; sections: SectionDef[] }[] = (
   ["Workspace", "Infrastructure", "Access", "This device"] as const
-).map((label) => ({ label, sections: SECTIONS.filter((s) => s.group === label) }));
+).map((label) => ({ label, sections: ADVERTISED_SECTIONS.filter((s) => s.group === label) }));
 
 export const settingsPath = (sub?: string) => (sub ? `/settings/${sub}` : "/settings");
 

@@ -12,23 +12,29 @@ export type InspectorTab =
   | "mcp"
   /** The session's starter and the sessions it started. */
   | "sessions"
+  /** Everything this session offers, as one searchable list. */
+  | "tools"
+  /** Model, effort and context. */
+  | "model"
+  /** What Pi has queued and running on the host. */
+  | "jobs"
   | `adapter:${string}`;
 
 /** Cross-pane wiring inside one session view. */
 export interface CodeViewContext {
-  /** Mobile presentation (collapsed tool output, sheets). */
+  /** Phone width: sheets instead of popovers, larger rows. */
   mobile: boolean;
-  /** Open a workspace file in the viewer (the main pane). */
+  /** Open a workspace file in the reader. */
   openFile?: (path: string) => void;
-  /** Open a file or a diff in the viewer; `pin` keeps its tab instead of letting the next one replace it. */
+  /** Open a file or a diff in the reader; `pin` keeps its tab instead of letting the next one replace it. */
   openDocument?: (ref: DocRef, opts?: { pin?: boolean }) => void;
   /** Open a transcript image: a viewer tab with a fine pointer, the full-screen lightbox on touch. */
   openImage?: (media: MediaRef) => void;
-  /** Show a folder in the inspector's Files tree. */
+  /** Show a folder in the Files tree. */
   revealInFiles?: (dir: string) => void;
-  /** Show an inspector tab (opening the drawer on compact). */
+  /** Show one of the session's views in the reader. */
   openInspector?: (tab: InspectorTab) => void;
-  /** Show the steps of a run (a folded turn, by its key) in the workspace's reader. */
+  /** Show the steps of a run (a folded turn, by its key) in the reader. */
   showSteps?: (key: string) => void;
   /** The run whose steps the reader shows, if any. */
   stepsKey?: string | null;

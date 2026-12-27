@@ -21,9 +21,11 @@ export function CodeBlock({
   const lines = useHighlight(text, langFor(lang));
   return (
     <div className={cn("pifi-code group relative min-w-0 rounded-md bg-surface-2", className)}>
-      {lang && <div className="px-3 pt-1.5 font-mono text-xs text-subtle">{lang}</div>}
+      <div className="truncate px-3 pt-1.5 pr-12 font-mono text-xs text-subtle empty:hidden pointer-coarse:flex pointer-coarse:min-h-12 pointer-coarse:items-center pointer-coarse:pt-0 pointer-coarse:empty:flex">
+        {lang}
+      </div>
       <pre
-        className="max-w-full overflow-x-auto overscroll-x-contain px-3 py-2 text-xs leading-5"
+        className="max-w-full overflow-x-auto overscroll-x-contain px-3 py-2 text-xs leading-5 pointer-coarse:pt-0"
         style={maxHeight ? { maxHeight, overflowY: "auto" } : undefined}
       >
         <code>
